@@ -32,7 +32,9 @@ export interface LibraryEntry {
 
 export const LIBRARY_CATEGORIES = ['Genel', 'İlaç ve doz', 'Hemodinami', 'Böbrek / CRRT', 'Solunum', 'Prosedürler', 'Klinik işleyiş']
 export const MAX_ASSET_BYTES = 1024 * 1024
-export const MAX_BLOCKS = 20
+export const MAX_BLOCKS = 256
+export const MAX_CONTRIBUTION_BLOCKS = 20
+export const MAX_LIBRARY_CONTENT_BYTES = 1024 * 1024
 export const ASSET_TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf' }
 
 export function safeTableColor(value: unknown): string | undefined {
@@ -130,7 +132,7 @@ export function validAssetPath(path: string): boolean {
   return /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.(png|jpg|webp|pdf)$/.test(path)
 }
 
-export function validateLibraryEntry(entry: LibraryEntry, pending?: Map<string, File>): string[] {
+export function validateLibraryEntry(entry: LibraryEntry, pending?: Map<string, File>, maxBlocks = MAX_BLOCKS): string[] {
   const issues: string[] = []
   if (!entry.title.trim() || entry.title.length > 120) issues.push('Başlık 1–120 karakter olmalı.')
   if (entry.summary.length > 240) issues.push('Kısa açıklama en fazla 240 karakter olabilir.')
@@ -141,7 +143,8 @@ export function validateLibraryEntry(entry: LibraryEntry, pending?: Map<string, 
     if (entry.blocks.length) issues.push('Bağlantı rehberinde metin, tablo veya dosya bulunamaz.')
     return issues
   }
-  if (!entry.blocks.length || entry.blocks.length > MAX_BLOCKS) issues.push(`En az bir içerik ekle; en fazla ${MAX_BLOCKS} bölüm olabilir.`)
+  if (!entry.blocks.length || entry.blocks.length > maxBlocks) issues.push(`En az bir içerik ekle; en fazla ${maxBlocks} bölüm olabilir.`)
+  if (new TextEncoder().encode(JSON.stringify(entry.blocks)).length > MAX_LIBRARY_CONTENT_BYTES) issues.push('Metin ve tablo içeriği toplamda en fazla 1 MB olabilir.')
   if (new Set(entry.blocks.map((block) => block.id)).size !== entry.blocks.length) issues.push('İçerik bölümlerinin kimlikleri benzersiz olmalı.')
   for (const section of librarySections(entry.blocks).filter((section) => section.id)) {
     if (!section.title.trim() || section.title.length > 100) issues.push('Alt konu adı 1–100 karakter olmalı.')

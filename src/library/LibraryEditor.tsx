@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { MAX_BLOCKS, flattenLibrarySections, librarySections, validateLibraryEntry, type LibraryBlock, type LibraryEntry, type LibrarySection } from './model'
+import { MAX_BLOCKS, MAX_CONTRIBUTION_BLOCKS, flattenLibrarySections, librarySections, validateLibraryEntry, type LibraryBlock, type LibraryEntry, type LibrarySection } from './model'
 import { validateAsset } from './assetValidation'
 import LibraryContent from './LibraryContent'
 import LibraryTableEditor from './LibraryTableEditor'
@@ -15,6 +15,7 @@ interface Props {
 const blockLabels = { text: 'Metin', table: 'Tablo', image: 'Görsel', pdf: 'PDF dosyası' }
 
 export default function LibraryEditor({ initial, onSave, onClose, busy, contributionMode = false }: Props) {
+  const blockLimit = contributionMode ? MAX_CONTRIBUTION_BLOCKS : MAX_BLOCKS
   const [draft, setDraft] = useState<LibraryEntry>(() => structuredClone(initial))
   const [files, setFiles] = useState<Map<string, File>>(new Map())
   const [issues, setIssues] = useState<string[]>([])
@@ -58,11 +59,11 @@ export default function LibraryEditor({ initial, onSave, onClose, busy, contribu
   }
   const addFiles = async (selected: File[]) => {
     if (!selected.length) return
-    if (draft.blocks.length + selected.length > MAX_BLOCKS) { setIssues([`En fazla ${MAX_BLOCKS} içerik bölümü ekleyebilirsin. Gerekirse ayrı bir rehber oluştur.`]); return }
+    if (draft.blocks.length + selected.length > blockLimit) { setIssues([`En fazla ${blockLimit} içerik bölümü ekleyebilirsin. Gerekirse ayrı bir rehber oluştur.`]); return }
     setReadingFile(true)
     try {
       const processed = contributionMode ? await (await import('./contributionFiles')).prepareContributionFiles(selected) : selected
-      if (draft.blocks.length + processed.length > MAX_BLOCKS) throw new Error(`En fazla ${MAX_BLOCKS} içerik bölümü eklenebilir.`)
+      if (draft.blocks.length + processed.length > blockLimit) throw new Error(`En fazla ${blockLimit} içerik bölümü eklenebilir.`)
       if (contributionMode && draft.blocks.filter(block => block.type === 'image').length + processed.length > 8) throw new Error('Bir gönderide en fazla 8 görsel / PDF sayfası olabilir.')
       await Promise.all(processed.map(validateAsset))
       const additions = processed.map((file) => ({ id: crypto.randomUUID(), file }))
@@ -74,7 +75,7 @@ export default function LibraryEditor({ initial, onSave, onClose, busy, contribu
   }
   const save = async (published: boolean) => {
     const next: LibraryEntry = isLink ? { ...draft, published, blocks: [], sourceLabel: '', sourceUrl: '' } : { ...draft, published, entryType: 'content', externalUrl: '' }
-    const errors = validateLibraryEntry(next, files)
+    const errors = validateLibraryEntry(next, files, blockLimit)
     if (errors.length) { setIssues(errors); return }
     setIssues([])
     try { await onSave(next, isLink ? new Map() : files) } catch (failure) { setIssues([failure instanceof Error ? failure.message : 'Kayıt tamamlanamadı.']) }
@@ -92,7 +93,7 @@ export default function LibraryEditor({ initial, onSave, onClose, busy, contribu
       {isLink ? <div className="library-link-editor"><label>Bağlantı adresi<input type="url" inputMode="url" maxLength={2000} value={draft.externalUrl ?? ''} onChange={(event) => setDraft({ ...draft, externalUrl: event.target.value })} placeholder="https://drive.google.com/…" autoComplete="off" spellCheck={false} /></label><p className="hint-text">Kullanıcı rehber başlığına tıkladığında bu adres doğrudan yeni sekmede açılır. Drive kullanıyorsan belgenin paylaşım iznini de ayarla.</p>{draft.blocks.length ? <p className="notice warning">Bağlantı olarak kaydedildiğinde mevcut metin, tablo ve dosyalar bu rehberden kaldırılır.</p> : null}<LibraryContent entry={draft} /></div> : <>
       <div className="library-editor-tabs" role="group" aria-label="Editör görünümü"><button type="button" aria-pressed={!preview} className={!preview ? 'active' : ''} onClick={() => setPreview(false)}>Rehberi Düzenle</button><button type="button" aria-pressed={preview} className={preview ? 'active' : ''} onClick={() => setPreview(true)}>Kullanıcı Önizlemesi</button></div>
       {preview ? <article className="library-editor-preview"><h2>{draft.title || 'Rehber başlığı'}</h2><p>{draft.summary}</p><LibraryContent entry={draft} files={files} /></article> : <div className="library-compose-layout">
-        <aside className="library-outline"><h3>Rehberin bölümleri</h3><p>Bir bölümü seçerek düzenle.</p><nav aria-label="Düzenlenecek alt konu">{sections.map((group) => <button key={group.id ?? 'general'} type="button" className={section.id === group.id ? 'active' : ''} aria-current={section.id === group.id ? 'true' : undefined} onClick={() => setSectionId(group.id)}><span aria-hidden="true">{group.id ? '↳' : '≡'}</span>{group.title || 'Adsız alt konu'}</button>)}</nav><button type="button" className="library-add-topic" disabled={draft.blocks.length >= MAX_BLOCKS} onClick={() => { const id = crypto.randomUUID(); changeSections((groups) => [...groups, { id, title: '', blocks: [] }]); setSectionId(id) }}>+ Alt konu ekle</button><p className="hint-text">Örnek: Antibiyotikler altında Vankomisin ve Meropenem.</p></aside>
+        <aside className="library-outline"><h3>Rehberin bölümleri</h3><p>Bir bölümü seçerek düzenle.</p><nav aria-label="Düzenlenecek alt konu">{sections.map((group) => <button key={group.id ?? 'general'} type="button" className={section.id === group.id ? 'active' : ''} aria-current={section.id === group.id ? 'true' : undefined} onClick={() => setSectionId(group.id)}><span aria-hidden="true">{group.id ? '↳' : '≡'}</span>{group.title || 'Adsız alt konu'}</button>)}</nav><button type="button" className="library-add-topic" disabled={draft.blocks.length >= blockLimit} onClick={() => { const id = crypto.randomUUID(); changeSections((groups) => [...groups, { id, title: '', blocks: [] }]); setSectionId(id) }}>+ Alt konu ekle</button><p className="hint-text">Örnek: Antibiyotikler altında Vankomisin ve Meropenem.</p></aside>
         <div className="library-compose-main">
           {section.id ? <div className="library-topic-edit"><label>Alt konu adı<input ref={sectionInput} value={section.title} maxLength={100} onChange={(event) => updateBlock({ id: section.id!, type: 'section', title: event.target.value })} placeholder="Örn. Vankomisin" /></label><div className="library-inline-actions"><button type="button" className="library-small-button" disabled={sectionIndex <= 1} onClick={() => moveSection(-1)}>↑ Yukarı</button><button type="button" className="library-small-button" disabled={sectionIndex === sections.length - 1} onClick={() => moveSection(1)}>↓ Aşağı</button><button type="button" className="library-small-button" onClick={() => { if (section.blocks.length && !window.confirm(`“${section.title || 'Adsız alt konu'}” ve içeriği düzenlemeden kaldırılsın mı? Değişiklik ancak kaydedince uygulanır.`)) return; removeBlocks([section.id!, ...section.blocks.map((block) => block.id)]); setSectionId(null) }}>Alt konuyu kaldır</button></div></div> : <div className="library-general-heading"><h3>Genel içerik</h3><p>Tek başına bir rehber için içeriğini buraya ekle. Alt konular varsa bu bölüm giriş açıklaması olarak kullanılabilir.</p></div>}
           <div className="library-block-list">{section.blocks.map((block, index) => <section className="library-block-editor" key={block.id} aria-label={`${index + 1}. içerik bölümü`}>
@@ -100,9 +101,9 @@ export default function LibraryEditor({ initial, onSave, onClose, busy, contribu
             {block.type === 'text' ? <RichTextEditor label={`${index + 1}. bölüm metni`} text={block.text} document={block.richText} disabled={busy || readingFile} onChange={(text, richText) => updateBlock({ ...block, text, richText })} /> : block.type === 'table' ? <LibraryTableEditor block={block} onChange={updateBlock} disabled={busy || readingFile} /> : <><label>Dosya açıklaması<input value={block.caption} maxLength={200} onChange={(event) => updateBlock({ ...block, caption: event.target.value })} placeholder="Görsel / dosya için kısa açıklama" /></label><p className="hint-text">{block.fileName}</p><LibraryContent entry={{ ...draft, sourceLabel: '', sourceUrl: '', blocks: [block] }} files={files} /></>}
           </section>)}</div>
           {!section.blocks.length ? <div className="library-editor-empty">{section.id ? 'Bu alt konuya metin, tablo veya dosya ekle.' : 'Metin, tablo veya dosya ekleyerek başla; ya da bir alt konu oluştur.'}</div> : null}
-          <div className="library-add-blocks"><button type="button" className="secondary" disabled={draft.blocks.length >= MAX_BLOCKS} onClick={() => addBlocks([{ id: crypto.randomUUID(), type: 'text', text: '' }])}>+ Metin</button><button type="button" className="secondary" disabled={draft.blocks.length >= MAX_BLOCKS} onClick={() => addBlocks([{ id: crypto.randomUUID(), type: 'table', caption: '', headers: ['', ''], rows: [['', '']] }])}>+ Tablo</button><button type="button" className="secondary" disabled={draft.blocks.length >= MAX_BLOCKS} onClick={() => { uploadSection.current = section.id; fileInput.current?.click() }}>+ Görsel / PDF</button><input ref={fileInput} type="file" multiple accept="image/png,image/jpeg,image/webp,application/pdf" className="library-file-input" aria-label="Görsel veya PDF seç" onChange={(event) => void addFiles(Array.from(event.target.files ?? []))} /></div>
+          <div className="library-add-blocks"><button type="button" className="secondary" disabled={draft.blocks.length >= blockLimit} onClick={() => addBlocks([{ id: crypto.randomUUID(), type: 'text', text: '' }])}>+ Metin</button><button type="button" className="secondary" disabled={draft.blocks.length >= blockLimit} onClick={() => addBlocks([{ id: crypto.randomUUID(), type: 'table', caption: '', headers: ['', ''], rows: [['', '']] }])}>+ Tablo</button><button type="button" className="secondary" disabled={draft.blocks.length >= blockLimit} onClick={() => { uploadSection.current = section.id; fileInput.current?.click() }}>+ Görsel / PDF</button><input ref={fileInput} type="file" multiple accept="image/png,image/jpeg,image/webp,application/pdf" className="library-file-input" aria-label="Görsel veya PDF seç" onChange={(event) => void addFiles(Array.from(event.target.files ?? []))} /></div>
           <p className="hint-text">{contributionMode ? 'PNG, JPG, WebP veya PDF · Dosya başına en fazla 1 MB. PDF sayfaları görsele dönüştürülür. Gönderide en fazla 8 görsel / sayfa ve dönüşüm sonrası toplam 8 MB kullanılabilir.' : 'PNG, JPG, WebP veya PDF · Dosya başına en fazla 1 MB.'}</p>
-          {draft.blocks.length >= MAX_BLOCKS ? <p className="notice warning">Bu rehberdeki bölüm sınırına ulaştın. Yeni içerikler için ayrı bir rehber oluşturabilirsin.</p> : null}
+          {draft.blocks.length >= blockLimit ? <p className="notice warning">Bu rehberdeki bölüm sınırına ulaştın. Yeni içerikler için ayrı bir rehber oluşturabilirsin.</p> : null}
         </div>
       </div>}
       <details className="library-source-fields"><summary>Kaynak bilgisi <span className="library-optional">İsteğe bağlı</span></summary><div className="library-editor-meta"><label>Kaynak adı<input value={draft.sourceLabel} maxLength={300} onChange={(event) => setDraft({ ...draft, sourceLabel: event.target.value })} placeholder="Kaynak veya belge adı" /></label><label>Kaynak bağlantısı<input type="url" value={draft.sourceUrl} onChange={(event) => setDraft({ ...draft, sourceUrl: event.target.value })} placeholder="https://…" /></label></div></details>

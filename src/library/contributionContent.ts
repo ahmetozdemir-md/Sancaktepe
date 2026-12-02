@@ -1,4 +1,4 @@
-import { MAX_BLOCKS, newLibraryEntry, normalizeRichBlock, safeExternalUrl, safeSourceUrl, safeTableColor, validateLibraryEntry, type LibraryBlock, type LibraryEntry } from './model.ts'
+import { MAX_CONTRIBUTION_BLOCKS, newLibraryEntry, normalizeRichBlock, safeExternalUrl, safeSourceUrl, safeTableColor, validateLibraryEntry, type LibraryBlock, type LibraryEntry } from './model.ts'
 
 export const MAX_CONTRIBUTION_BYTES = 262144
 export const MAX_CONTRIBUTION_IMAGES = 8
@@ -12,7 +12,7 @@ const string = (value: unknown, max: number, required = false): string => {
 /** Server and client share this allowlist. Submission permissions are enforced separately by SQL. */
 export function normalizeContribution(value: unknown): LibraryEntry {
   if (!object(value) || new TextEncoder().encode(JSON.stringify(value)).length > MAX_CONTRIBUTION_BYTES) throw new Error('invalid-content')
-  if (typeof value.id !== 'string' || !uuid.test(value.id) || !Array.isArray(value.blocks) || value.blocks.length > MAX_BLOCKS) throw new Error('invalid-content')
+  if (typeof value.id !== 'string' || !uuid.test(value.id) || !Array.isArray(value.blocks) || value.blocks.length > MAX_CONTRIBUTION_BLOCKS) throw new Error('invalid-content')
   const entryType = value.entryType ?? 'content'
   if (entryType !== 'content' && entryType !== 'link') throw new Error('invalid-content')
   const externalUrl = entryType === 'link' ? safeExternalUrl(string(value.externalUrl,2000,true)) : ''
@@ -44,6 +44,6 @@ export function normalizeContribution(value: unknown): LibraryEntry {
   if (sourceUrl && !safeSourceUrl(sourceUrl)) throw new Error('invalid-content')
   const entry: LibraryEntry = { ...newLibraryEntry(), id:value.id, title:string(value.title,120,true).trim(), summary:string(value.summary ?? '',240), blocks, entryType, externalUrl:externalUrl ?? '',
     sourceLabel:string(value.sourceLabel ?? '',300), sourceUrl, published:false, pinned:false, reviewStatus:'pending' }
-  if (validateLibraryEntry(entry).length) throw new Error('invalid-content')
+  if (validateLibraryEntry(entry, undefined, MAX_CONTRIBUTION_BLOCKS).length) throw new Error('invalid-content')
   return entry
 }
