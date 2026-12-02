@@ -1,0 +1,74 @@
+{
+  "source": "1000 MCQ desktop question bank",
+  "questionCount": 1000,
+  "questionSha256": "cb3fa70e7fde9b24e20ac1ac90d5b19b8f0273bf165d7a99ebc4b04dfa7ede95",
+  "subjects": [
+    {
+      "id": "physiology",
+      "name": "Fizyoloji",
+      "count": 150
+    },
+    {
+      "id": "anatomy",
+      "name": "Anatomi",
+      "count": 150
+    },
+    {
+      "id": "pharmacology",
+      "name": "Farmakoloji",
+      "count": 150
+    },
+    {
+      "id": "physics",
+      "name": "Fizik",
+      "count": 150
+    },
+    {
+      "id": "clinical-anesthesia",
+      "name": "Klinik Anestezi",
+      "count": 400
+    }
+  ],
+  "figures": [
+    {
+      "path": "/mcq/figures/originals/anatomy-102-upper-limb-innervation-original.png",
+      "sha256": "34ea186c8fd789eb97685a4de8a1f0072de79b1be6fc2da595acafd6c0234b68"
+    },
+    {
+      "path": "/mcq/figures/originals/physiology-003-nodal-action-potential-original.png",
+      "sha256": "2c33933ca9f9cf08616f3b89d5de2b0be1c86bd32fcadbeb4a5c9513c4dc3faa"
+    },
+    {
+      "path": "/mcq/figures/originals/physiology-003-conduction-action-potential-original.png",
+      "sha256": "ff80e2be1e5fd41c0e65ad7e44ecb912da63f44437fda9e0f7bc6c3360484bc0"
+    },
+    {
+      "path": "/mcq/figures/originals/physiology-005-wiggers-ecg-sounds-original.png",
+      "sha256": "8412ea86eee48ea4441866a8cd5d0b8fd22c00ae38959cdc4234f9fe4f7f2a35"
+    },
+    {
+      "path": "/mcq/figures/originals/physiology-005-wiggers-pressure-waves-original.png",
+      "sha256": "70e6190902a26266e398ffb483f630b1e6b0e91a4d5e87ebb472d25f992aa708"
+    },
+    {
+      "path": "/mcq/figures/originals/physiology-005-wiggers-complete-original.png",
+      "sha256": "cda0433bbc3aecb24ae3519963a029f94aa84ca65c742f7aaf74fce0a08198b3"
+    },
+    {
+      "path": "/mcq/figures/originals/physiology-007-cvp-wave-original.png",
+      "sha256": "1b4319ec35f9bab66ed18e6e754d26f2ae16ab9f1f00564d30268e0d068264a1"
+    },
+    {
+      "path": "/mcq/figures/originals/physiology-080-cerebral-autoregulation-original.png",
+      "sha256": "32822f7af8069114df21731acc625cd90a3e7bbb8b4155fe4ca64eac6b7360c5"
+    },
+    {
+      "path": "/mcq/figures/originals/physiology-092-sarcomere-original.png",
+      "sha256": "232644b3c446c5e3779573f5bc13fd14b2a819ee3d2afb85a5357e123115aef4"
+    },
+    {
+      "path": "/mcq/figures/originals/physiology-121-cellular-respiration-original.png",
+      "sha256": "8b7858c49964e005b6fd131d62efca01ae28f970c063110c9a01763e5f80144c"
+    }
+  ]
+}

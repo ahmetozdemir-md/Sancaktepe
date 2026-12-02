@@ -629,7 +629,7 @@ h4 {
 }
 
 .subpanel-toggle.observer-toggle {
-  grid-template-columns: repeat(4, minmax(100px, 1fr));
+  grid-template-columns: repeat(5, minmax(100px, 1fr));
 }
 
 .subpanel-toggle button {

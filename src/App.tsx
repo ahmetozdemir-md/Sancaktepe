@@ -57,6 +57,7 @@ import AssistantMonthlyTableView, {
 } from './AssistantMonthlyTableView'
 
 const LibraryPanel = lazy(() => import('./library/LibraryPanel'))
+const McqPanel = lazy(() => import('./mcq/McqPanel'))
 const ContributorPasswordPanel = lazy(() => import('./library/ContributorPasswordPanel'))
 
 type PanelMode = 'admin' | 'observer'
@@ -64,13 +65,14 @@ type AdminSection =
   | 'assistants'
   | 'bulkImport'
   | 'library'
+  | 'mcq'
   | 'locations'
   | 'duty'
   | 'planner'
   | 'backups'
   | 'loginEvents'
   | 'password'
-type ObserverSection = 'myPanel' | 'personWeek' | 'dailyMap' | 'library'
+type ObserverSection = 'myPanel' | 'personWeek' | 'dailyMap' | 'library' | 'mcq'
 type LoginView = 'choose' | 'admin' | 'assistant-password' | 'assistant'
 type AssistantAccessTarget = 'assistant' | 'specialist'
 type ObserverWeekDetailView = 'specialist' | 'assistant' | 'room' | 'duty'
@@ -2381,6 +2383,7 @@ function App() {
   const [bulkRecordBusy, setBulkRecordBusy] = useState(false)
   const libraryBusyRef = useRef(false)
   const [libraryAdminOpened, setLibraryAdminOpened] = useState(false)
+  const [mcqOpened, setMcqOpened] = useState(false)
   const onLibraryBusyChange = useCallback((busy: boolean) => { libraryBusyRef.current = busy }, [])
   useEffect(() => { latestDataRef.current = data }, [data])
   const [userBindings, setUserBindingsState] = useState<Record<string, string>>(() => safeReadUserBindings())
@@ -3992,6 +3995,7 @@ function App() {
       return
     }
     setLibraryAdminOpened(false)
+    setMcqOpened(false)
     if (session?.role === 'admin' && supabase) {
       void supabase.auth.signOut()
     }
@@ -4028,6 +4032,7 @@ function App() {
       return
     }
     if (section === 'library') setLibraryAdminOpened(true)
+    if (section === 'mcq') setMcqOpened(true)
     setAdminSection(section)
     if (section === 'backups') {
       void refreshBackups()
@@ -4046,6 +4051,7 @@ function App() {
   }
 
   const selectObserverSection = (section: ObserverSection) => {
+    if (section === 'mcq') setMcqOpened(true)
     if (section === 'personWeek') {
       randomizeObserverPersonList()
     }
@@ -7998,6 +8004,7 @@ function App() {
               <button type="button" className={adminSection === 'library' ? 'active' : ''} onClick={() => selectAdminSection('library')}>
                 Rehberler
               </button>
+              <button type="button" className={adminSection === 'mcq' ? 'active' : ''} onClick={() => selectAdminSection('mcq')}>MCQ</button>
               <button
                 type="button"
                 className={adminSection === 'backups' ? 'active' : ''}
@@ -8026,6 +8033,10 @@ function App() {
             <Suspense fallback={<section className="card" role="status">Rehberler yükleniyor…</section>}>
               <LibraryPanel admin active={adminSection === 'library'} onBusyChange={onLibraryBusyChange} />
             </Suspense>
+          </div> : null}
+
+          {mcqOpened ? <div hidden={adminSection !== 'mcq'}>
+            <Suspense fallback={<section className="card" role="status">MCQ yükleniyor…</section>}><McqPanel key="admin-mcq" active={adminSection === 'mcq'} /></Suspense>
           </div> : null}
 
           <div hidden={adminSection !== 'bulkImport'}>
@@ -9127,12 +9138,17 @@ function App() {
               <button type="button" className={observerSection === 'library' ? 'active' : ''} onClick={() => selectObserverSection('library')}>
                 Rehberler
               </button>
+              <button type="button" className={observerSection === 'mcq' ? 'active' : ''} onClick={() => selectObserverSection('mcq')}>MCQ</button>
             </div>
           </section>
 
           {observerSection === 'library' ? <Suspense fallback={<section className="card" role="status">Rehberler yükleniyor…</section>}>
             <LibraryPanel onBusyChange={onLibraryBusyChange} contributorIdentity={loggedAssistantName && loggedAssistantName !== SPECIALIST_LOGIN_NAME ? { parentToken: safeReadAssistantAccessToken() ?? '', author: loggedAssistantName } : undefined} />
           </Suspense> : null}
+
+          {mcqOpened ? <div hidden={observerSection !== 'mcq'}>
+            <Suspense fallback={<section className="card" role="status">MCQ yükleniyor…</section>}><McqPanel key={`observer-mcq-${loggedAssistantName}`} active={observerSection === 'mcq'} /></Suspense>
+          </div> : null}
 
           {observerSection === 'myPanel' ? (
             <section className="card fade-up delay-2">

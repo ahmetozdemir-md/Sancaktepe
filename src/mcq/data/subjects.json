@@ -1,0 +1,22 @@
+[
+  {
+    "id": "physiology",
+    "name": "Fizyoloji"
+  },
+  {
+    "id": "anatomy",
+    "name": "Anatomi"
+  },
+  {
+    "id": "pharmacology",
+    "name": "Farmakoloji"
+  },
+  {
+    "id": "physics",
+    "name": "Fizik"
+  },
+  {
+    "id": "clinical-anesthesia",
+    "name": "Klinik Anestezi"
+  }
+]
