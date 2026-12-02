@@ -25,6 +25,7 @@ import type {
 } from './plannerTypes'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
+import portalMark from './assets/portal-mark.png'
 import type { PublishedPortalPayload } from './dutyPlannerCloud'
 import { readPortalState, readPortalRevision, isPortalAccessError, type PortalCloudSnapshot } from './portalCloudAccess'
 import { withPortalReadTimeout } from './portalReadTimeout.js'
@@ -7881,9 +7882,12 @@ function App() {
     <div className="page-shell app-shell">
       <header className="topbar card fade-up">
         <div className="topbar-title">
-          <div>
-            <p className="eyebrow">Planlama</p>
-            <h1>Çalışma Listesi Portalı</h1>
+          <div className="portal-brand">
+            <img className="portal-brand-mark" src={portalMark} width="144" height="144" alt="" />
+            <div className="portal-brand-copy">
+              <p className="eyebrow">Planlama</p>
+              <h1>Çalışma Listesi Portalı</h1>
+            </div>
           </div>
           {session.role === 'admin' ? (
             <button
