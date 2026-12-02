@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { filterLibrary, librarySections, newLibraryEntry, type LibraryEntry } from './model'
+import { filterLibrary, newLibraryEntry, type LibraryEntry } from './model'
 import { libraryIsLocal, listLibraryEntries, removeNewLibraryAssets, saveLibraryEntry, uploadLibraryAsset } from './repository'
 import LibraryAccess from './LibraryAccess'
 import LibraryContent from './LibraryContent'
@@ -144,14 +144,13 @@ function LibraryWorkspace({ admin = false, active = true, onBusyChange, contribu
   const current = entries.find((entry) => entry.id === selected && (admin || (entry.published && (entry.reviewStatus ?? 'approved') === 'approved' && !entry.archivedAt)))
   if (editing) return <>{loginDialog}<Suspense fallback={<section className="card" role="status">Rehber editörü açılıyor…</section>}><LibraryEditor key={editing.id} initial={editing} onClose={() => setEditing(null)} onSave={admin ? save : sendContribution} busy={busy} contributionMode={!admin} /></Suspense></>
   if (current) {
-    const topics = librarySections(current.blocks).filter((section) => section.id)
     return <section className="card library-detail">
-      <div className="library-detail-toolbar"><button type="button" className="ghost-button" onClick={() => setSelected(null)}>← Tüm başlıklar</button><div>{admin && !current.archivedAt ? <button type="button" className="secondary" onClick={() => setEditing(current)}>Düzenle</button> : null}<button type="button" className="ghost-button" aria-pressed={favorites.has(current.id)} onClick={() => favorite(current.id)}>{favorites.has(current.id) ? '★ Yıldızlı' : '☆ Yıldızla'}</button></div></div>
+      <div className="library-detail-toolbar"><button type="button" className="ghost-button" onClick={() => {
+        if (selectedSection) setExpanded(previous => new Set(previous).add(current.id))
+        setSelected(null); setSelectedSection(null)
+      }}>← {selectedSection ? `${current.title} alt konularına dön` : 'Tüm başlıklar'}</button><div>{admin && !current.archivedAt ? <button type="button" className="secondary" onClick={() => setEditing(current)}>Düzenle</button> : null}<button type="button" className="ghost-button" aria-pressed={favorites.has(current.id)} onClick={() => favorite(current.id)}>{favorites.has(current.id) ? '★ Yıldızlı' : '☆ Yıldızla'}</button></div></div>
       <div className="library-detail-head"><div className="library-card-tags">{admin && !current.published ? <span>{current.reviewStatus === 'pending' ? 'Onay bekliyor' : current.reviewStatus === 'rejected' ? 'Reddedildi' : 'Taslak'}</span> : null}</div><h2 ref={detailHeading} tabIndex={-1}>{current.title}</h2>{current.summary ? <p>{current.summary}</p> : null}<small>Son güncelleme: {formatDate(current.updatedAt)}</small></div>
-      <div className={topics.length ? 'library-reading-layout' : ''}>
-        {topics.length ? <nav className="library-reading-topics" aria-label="Rehber alt konuları"><p>BU REHBERDE</p><button type="button" aria-current={!selectedSection ? 'true' : undefined} onClick={() => setSelectedSection(null)}>Tüm içerik</button>{topics.map((topic) => <button type="button" key={topic.id} aria-current={selectedSection === topic.id ? 'true' : undefined} onClick={() => setSelectedSection(topic.id)}>{topic.title}</button>)}</nav> : null}
-        <LibraryContent entry={current} sectionId={selectedSection} />
-      </div>
+      <LibraryContent entry={current} sectionId={selectedSection} />
     </section>
   }
   return <div className="library-workspace">{loginDialog}

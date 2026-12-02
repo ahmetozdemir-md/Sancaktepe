@@ -55,6 +55,10 @@
 .library-table-scroll thead th { background: #18584e; color: #fff; position: sticky; top: 0; z-index: 1; }
 .library-table-scroll tbody th { color: var(--ink-900); font-weight: 650; }
 .library-table-scroll tbody tr:nth-child(even) { background: #f0f6f1; }
+.library-table-scroll.is-key-value { max-height: none; }
+.library-table-scroll.is-key-value table { table-layout: fixed; }
+.library-table-scroll.is-key-value th, .library-table-scroll.is-key-value td { min-width: 0; vertical-align: top; }
+.library-table-scroll.is-key-value th:first-child { width: 28%; }
 .library-image { margin: 0; min-width: 0; }
 .library-image-button { display: block; padding: 0; background: #f2f5f1; border: 1px solid #d8e4dc; border-radius: 12px; overflow: hidden; box-shadow: none; }
 .library-image-button img { display: block; width: 100%; height: auto; max-height: 620px; object-fit: contain; }
@@ -157,12 +161,6 @@
 .library-index-topics button { display: flex; justify-content: space-between; align-items: center; gap: .8rem; text-align: left; padding: .6rem .8rem; background: transparent; color: #285c4e; border: 0; border-radius: 6px; box-shadow: none; font-size: .9rem; overflow-wrap: anywhere; }
 .library-index-topics button:hover { background: #eaf2ec; transform: none; }
 .library-index-topics .library-topic-overview { width: auto; color: #71877b; font-size: .76rem; margin-bottom: .2rem; }
-.library-reading-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 2rem; max-width: 1160px; margin: 1.6rem auto 0; align-items: start; }
-.library-reading-layout .library-content { margin: 0; width: 100%; }
-.library-reading-topics { display: grid; gap: .3rem; position: sticky; top: 1rem; padding-right: 1rem; border-right: 1px solid #dce5df; }
-.library-reading-topics p { font-size: .65rem; color: #7c8f84; letter-spacing: .12em; margin: 0 0 .6rem .7rem; }
-.library-reading-topics button { text-align: left; background: transparent; color: #597164; border: 0; box-shadow: none; font-size: .85rem; padding: .65rem .7rem; overflow-wrap: anywhere; }
-.library-reading-topics button[aria-current] { color: #0d6651; background: #e3f0e8; }
 .library-subtopic-title { margin: .5rem 0 0; padding-bottom: .7rem; border-bottom: 1px solid #d5e5dc; color: #155b4b; font-size: 1.3rem; }
 .library-subtopic-title:not(:first-child) { margin-top: 1.5rem; }
 .library-compose-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 1.6rem; align-items: start; }
@@ -213,7 +211,7 @@
 .library-table-editor tr.is-selected-row td { box-shadow: inset 0 2px #3e9278, inset 0 -2px #3e9278; }
 .library-table-scroll table.is-compact th, .library-table-scroll table.is-compact td { padding: .4rem .65rem; }
 .library-table-editor table.is-compact textarea { min-height: 45px; padding: .35rem; }
-.library-reading-topics button:hover, .library-outline nav button:hover { transform: none; box-shadow: none; background: #e6f0e9; }
+.library-outline nav button:hover { transform: none; box-shadow: none; background: #e6f0e9; }
 @media (max-width: 950px) {
   .library-compose-layout { grid-template-columns: 180px minmax(0, 1fr); gap: 1rem; }
   .library-format-options { grid-template-columns: 1fr 1fr; }
@@ -221,15 +219,14 @@
   .library-index-admin { flex-wrap: wrap; max-width: 180px; justify-content: end; }
 }
 @media (max-width: 700px) {
-  .library-compose-layout, .library-reading-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
-  .library-outline, .library-reading-topics { position: static; }
+  .library-compose-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .library-outline { position: static; }
   .library-outline { padding: .8rem; }
   .library-outline nav { display: flex; flex-wrap: wrap; margin: .6rem 0; gap: .4rem; }
   .library-outline nav button { width: auto; border: 1px solid #d5e4da; max-width: 100%; }
   .library-outline > .hint-text { display: none; }
-  .library-reading-topics { display: flex; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid #dce5df; padding: 0 0 .8rem; }
-  .library-reading-topics p { width: 100%; margin-left: 0; }
-  .library-reading-topics button { width: auto; max-width: 100%; border: 1px solid #dbe6df; }
+  .library-table-scroll.is-key-value th, .library-table-scroll.is-key-value td { padding: .65rem .55rem; }
+  .library-table-scroll.is-key-value th:first-child { width: 32%; }
   .library-index-row { flex-wrap: wrap; gap: .1rem; padding: .1rem .2rem; }
   .library-index-open { padding: .8rem .2rem; gap: .65rem; }
   .library-index-title { font-size: .94rem; }
