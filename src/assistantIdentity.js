@@ -28,6 +28,7 @@ export function validateAssistantRegistry(value) {
     if (!id || id.length > 200 || !object(entry)) { errors.push('Kişi kimliği veya kaydı hatalı.'); continue; }
     if (typeof entry.name !== 'string' || !entry.name.trim()) errors.push(`${id}: Ad boş olamaz.`);
     if (typeof entry.dutyEnabled !== 'boolean') errors.push(`${id}: Nöbete dahil seçimi gerekir.`);
+    if (entry.dailyExcluded !== undefined && typeof entry.dailyExcluded !== 'boolean') errors.push(`${id}: Günlük listeye katılım seçimi hatalı.`);
     if (entry.archived !== undefined && typeof entry.archived !== 'boolean') errors.push(`${id}: Arşiv seçimi hatalı.`);
     if (entry.archived && entry.dutyEnabled) errors.push(`${id}: Arşivlenen kişi nöbete dahil olamaz.`);
     if (entry.plannerPersonId !== undefined && (typeof entry.plannerPersonId !== 'string' || !entry.plannerPersonId)) errors.push(`${id}: Bağlı nöbet kişi kimliği hatalı.`);
@@ -102,6 +103,18 @@ export function assistantDutyEnabled(entry, month) {
   return latest ? latest.enabled : null;
 }
 
+/** Legacy records participate by default; daily eligibility never changes duty participation. */
+export function assistantDailyEnabled(entry) {
+  return entry?.archived !== true && entry?.dailyExcluded !== true;
+}
+
+export function setAssistantDailyExcluded(registry, id, excluded) {
+  if (!registry[id]) throw new Error('Kişi kaydı bulunamadı.');
+  if (typeof excluded !== 'boolean') throw new Error('Günlük listeye katılım seçimi geçerli değil.');
+  if (registry[id].archived && !excluded) throw new Error('Önce kişiyi uygulamanın aktif listesine geri al.');
+  return {...registry,[id]:{...registry[id],dailyExcluded:excluded}};
+}
+
 export function setAssistantDutyEnabled(registry, id, enabled, month) {
   if (!registry[id]) throw new Error('Kişi kaydı bulunamadı.');
   if (typeof enabled !== 'boolean') throw new Error('Nöbete dahil seçimi geçerli değil.');
@@ -158,12 +171,15 @@ export function renameAssistantBindings(bindings, previousName, nextName) {
   return Object.fromEntries(Object.entries(bindings ?? {}).map(([id,name])=>[id,assistantNameKey(name)===key?cleanName(nextName):name]));
 }
 
-/** Keep explicit seniority numbers, including gaps; never renumber other people. */
+/** Remove leading empty ranks for the active roster while preserving every internal gap. */
 export function retainAssistantRanks(assistants, ranks) {
-  return Object.fromEntries(assistants.map(name => {
+  const entries = assistants.map(name => {
     const value = Number(ranks?.[name]);
     return [name, Number.isSafeInteger(value) && value >= 1 ? value : 1];
-  }));
+  });
+  const firstRank = entries.reduce((first, [,rank]) => Math.min(first, rank), Infinity);
+  const offset = Number.isFinite(firstRank) ? firstRank - 1 : 0;
+  return Object.fromEntries(entries.map(([name,rank]) => [name,rank-offset]));
 }
 
 /** Validate the whole profile before returning a new planner snapshot. */
@@ -173,6 +189,6 @@ export function updateAssistantProfileInPlanner(planner, id, requestedName, rank
   if (!Number.isSafeInteger(rank) || rank < 1) throw new Error('Geçerli bir kıdem seç.');
   const name = uniqueName(requestedName);
   const next = renameAssistantInPlanner(planner, id, name);
-  next.assistantRanks = {...next.assistantRanks, [next.assistantRegistry[id].name]: rank};
+  next.assistantRanks = retainAssistantRanks(next.assistants, {...next.assistantRanks, [next.assistantRegistry[id].name]: rank});
   return next;
 }

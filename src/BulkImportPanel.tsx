@@ -1,3 +1,4 @@
+import { dailyAssignableAssistants } from './dailyEligibility'
 import { useRef, useState } from 'react'
 import type { PlannerState } from './plannerTypes'
 import { IMPORT_LABELS, prepareBulkImport, type ImportPreview, type ImportRules, type ImportKind } from './bulkImport'
@@ -24,8 +25,11 @@ export default function BulkImportPanel({ data, rules, hasDrafts, onApply, allow
   const reference = [
     'KLİNİK ATLAS — GÜNCEL ASİSTAN / ALAN REFERANSI',
     `Alınma tarihi: ${new Date().toLocaleDateString('tr-TR')}`,
-    '\nASISTAN_NOBET ve IZIN_ROTASYON için kayıtlı asistanlar:',
+    '\nASISTAN_NOBET için kayıtlı asistanlar:',
     ...data.assistants.map((name) => `- ${name}`),
+    '\nIZIN_ROTASYON için günlük listeye dahil asistanlar:',
+    ...dailyAssignableAssistants(data).map((name) => `- ${name}`),
+    'Günlük listeye dahil olmayan kişiler için yeni izin / rotasyon kaydı oluşturma.',
     '\nUzman çalışma alanları (başlangıç dahil, bitiş hariç):',
     ...data.locations.filter((location) => location.kind === 'normal').map((location) =>
       `- ${location.site} ${location.name}${location.activeFrom ? `; başlangıç: ${location.activeFrom}` : ''}${location.activeUntil ? `; bitiş: ${location.activeUntil}` : ''}`),

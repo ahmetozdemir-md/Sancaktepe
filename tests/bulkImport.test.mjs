@@ -23,6 +23,26 @@ const rules = {
   statusDayError: (day) => [0, 6].includes(new Date(day+'T12:00:00Z').getUTCDay()) ? 'Çalışma günü değil.' : null,
 }
 const parse = (text, base = state(), overrides = {}) => prepareBulkImport(text, base, { ...rules, ...overrides })
+
+test('daily-excluded assistants cannot acquire a new leave entry but can still receive duties', () => {
+  const base = state()
+  base.assistantRegistry = { azmi: { name: 'Azmi', dutyEnabled: true, dailyExcluded: true } }
+  const leave = parse('IZIN_ROTASYON | 2026-11-09 | Azmi | Yıllık İzin', base)
+  assert.equal(leave.nextState, null)
+  assert.match(leave.issues[0], /günlük listeye dahil değil/)
+  assert.ok(parse('ASISTAN_NOBET | 2026-11-09 | Azmi | Sancaktepe', base).nextState)
+  assert.deepEqual(base.manualAssignments, {})
+})
+
+test('daily exclusion does not prevent idempotent existing leave imports or permit moving them', () => {
+  const base = state()
+  base.assistantRegistry = { azmi: { name: 'Azmi', dutyEnabled: true, dailyExcluded: true } }
+  base.manualAssignments = { '2026-11-09': { annual: ['Azmi'] } }
+  assert.deepEqual(parse('IZIN_ROTASYON | 2026-11-09 | Azmi | Yıllık İzin', base).nextState.manualAssignments, base.manualAssignments)
+  assert.equal(parse('IZIN_ROTASYON | 2026-11-09 | Azmi | Rotasyon', base).nextState, null)
+  assert.equal(parse('IZIN_ROTASYON | 2026-11-10 | Azmi | Yıllık İzin', base).nextState, null)
+})
+
 const mixed = [
   'ASISTAN_NOBET | 2026-11-09 | Aslınur | Çekmeköy',
   'IZIN_ROTASYON | 2026-11-09 | Azmi | Yıllık İzin',

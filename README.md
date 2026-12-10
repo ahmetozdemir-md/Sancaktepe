@@ -53,7 +53,7 @@ node --test tests/bulkImport.test.mjs tests/workLocationMatching.test.mjs
 
 Yeni kurulumda `supabase/001_portal_state.sql` ile başlayan numaralı SQL geçişlerini sırayla uygula.
 Otomatik/manüel yedek geçmişi `002_portal_state_history.sql` ile kurulur. Güncel kişisel giriş,
-yetki ve onay akışı için aşağıdaki **Güncel dağıtım sırası** bölümündeki 016–019 geçişleri de gereklidir.
+yetki ve onay akışı için aşağıdaki **Güncel dağıtım sırası** bölümündeki 016–020 geçişleri de gereklidir.
 
 ## Rehberler
 
@@ -160,7 +160,7 @@ verilerini silmek bu sınırları sıfırlamaz. Hesabın arşivlenmesi veya şif
 Veritabanı ve Edge Function güncellemeleri web istemcisinden önce dağıtılır:
 
 1. `016_personal_accounts.sql` → `017_library_revisions.sql` → `018_duty_swaps.sql` →
-   `019_temporary_pin_lookup.sql` sırasıyla uygulanır. 019 öncesinde oluşturulmuş geçici PIN'ler
+   `019_temporary_pin_lookup.sql` → `020_daily_eligibility.sql` sırasıyla uygulanır. 019 öncesinde oluşturulmuş geçici PIN'ler
    varsa, veritabanı sahibi özel başlangıç dosyasındaki değerleri mevcut bcrypt hash'leriyle
    doğrulayıp yalnız `temporary_pin_fingerprint` alanını geriye doldurur; PIN'ler değiştirilmez.
    Tamamlanana kadar eski kayıtlar için güvenli bcrypt karşılaştırması kullanılır ancak çok
@@ -176,9 +176,16 @@ Veritabanı ve Edge Function güncellemeleri web istemcisinden önce dağıtıl�
 
 Eski `library-contributions` giriş akışı 017 ile kapatılır; ayrı rehber şifresi oluşturulmaz.
 SQL regresyonları `tests/personal-accounts-db.sql`, `tests/library-revisions-db.sql`,
-`tests/duty-swaps-db.sql` ve `tests/temporary-pin-lookup-db.sql` dosyalarındadır.
+`tests/duty-swaps-db.sql`, `tests/temporary-pin-lookup-db.sql` ve `tests/daily-eligibility-db.sql` dosyalarındadır.
 Sentetik kayıtlarla çalışır ve sonunda `ROLLBACK` yaparlar. İstemcinin kısmi başarısızlıkta
 şifreleri koruması `tests/provisionBatches.test.mjs` ile sınanır.
+
+Asistan Havuzu'ndaki **Günlük listeye dahil değil** seçeneği nöbet katılımından bağımsızdır.
+İşaretlenen asistan yeni günlük atama, oda asistanlığı, dağıtım havuzu ve toplu izin/rotasyon
+girişlerinde seçilemez; mevcut atamalar korunur. 020 bu kuralı veritabanında da uygular ve
+eski bir açık pencerenin seçeneği yanlışlıkla silmesini önler. Boş üst kıdemler kaldırılır;
+aktif asistanların kıdemleri 1'den başlar, aradaki kıdem farkları korunur. 020 mevcut kayıtları
+aynı şekilde düzeltmeden önce geçmiş yedeği alır.
 
 ## Veri Güvenliği Notu
 
@@ -254,7 +261,7 @@ Kaynak bağlantıları mevcut içerik rehberlerini yönlendirme rehberine dönü
 
 1 MB sınırı hem seçilen özgün dosyada hem dönüştürülen/yüklenen dosyada uygulanır; sunucu ve özel
 Storage bucket da 1.048.576 bayt üzerini reddeder. Önceden yüklenmiş dosyalar silinmez.
-014 tarihsel dosya sınırı geçişidir; güncel dağıtım için 016–019 ve `library-assets`
+014 tarihsel dosya sınırı geçişidir; güncel dağıtım için 016–020 ve `library-assets`
 Edge Function sırası yukarıdaki **Güncel dağıtım sırası** bölümünde açıklanmıştır.
 `tests/libraryLinks.test.mjs` URL ve boyut sınırlarını; `tests/library-links-db.sql` onayı ve
 sunucu sınırlarını geri alınan işlemlerle doğrular.

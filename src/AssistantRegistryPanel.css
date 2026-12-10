@@ -1,5 +1,10 @@
 .assistant-registry-panel{display:grid;gap:12px}.assistant-registry-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.assistant-registry-heading h3,.assistant-registry-heading p{margin:0}.assistant-registry-heading p{color:var(--muted,#668079);font-size:12px;margin-top:4px}.assistant-registry-heading input{width:min(220px,100%)}.assistant-registry-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px}.assistant-registry-person{padding:10px 12px;border:1px solid var(--line,#cbded4);border-radius:10px;background:var(--surface,#f8fbf8)}.assistant-registry-name{display:flex;align-items:center;justify-content:space-between;gap:8px}.assistant-registry-name span{font-size:11px;color:var(--muted,#668079)}.assistant-identity-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px}.assistant-duty-toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px}.assistant-duty-toggle input{accent-color:#0d7563}.assistant-identity-error{flex:1 1 100%;margin:0;color:#a23c32;font-size:12px}.assistant-identity-pending{display:block;margin-top:8px;font-size:12px;color:var(--muted,#668079)}
 .assistant-edit-open{margin-left:auto;font-size:11px;padding:4px 9px}
+.assistant-daily-toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:1.5;border-radius:6px;color:var(--muted,#668079);cursor:pointer}
+.assistant-daily-toggle input{accent-color:#a45d43;flex-shrink:0}
+.assistant-daily-toggle.is-excluded{color:#9b4b35;font-weight:600}
+.assistant-identity-card .assistant-identity-controls{column-gap:14px;row-gap:8px}
+.assistant-identity-card .assistant-daily-toggle{flex-basis:100%;order:3}
 .assistant-edit-dialog{box-sizing:border-box;width:min(490px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:26px;border:1px solid #cfdfd5;border-radius:18px;background:#fffdf9;color:var(--ink-900);box-shadow:0 24px 80px #102d2740}
 .assistant-edit-dialog::backdrop{background:#132d2866;backdrop-filter:blur(3px)}
 .assistant-edit-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:24px}

@@ -1,3 +1,4 @@
+import { canAddDailyAssistant } from './dailyEligibility.ts'
 import type { DutySite, PlannerState, SpecialistDutySite } from './plannerTypes'
 
 export const IMPORT_LABELS = {
@@ -155,6 +156,10 @@ export function prepareBulkImport(text: string, state: PlannerState, rules: Impo
     } else if (row.kind === 'ROTASYONER') {
       next.rotatorRoster[day] = uniqueNames([...(next.rotatorRoster[day] ?? []), name])
     } else if (row.kind === 'IZIN_ROTASYON' && locationId) {
+      if (!state.manualAssignments[day]?.[locationId]?.includes(name) && !canAddDailyAssistant(state, name)) {
+        failRow(row, 'günlük listeye dahil değil; yeni izin / rotasyon kaydı eklenemez.')
+        return
+      }
       const key = `${day}::${name}`
       if (statusKeys.has(key) && statusKeys.get(key) !== locationId) {
         failRow(row, 'aynı gün farklı izin / rotasyon türlerine yazılmış.')

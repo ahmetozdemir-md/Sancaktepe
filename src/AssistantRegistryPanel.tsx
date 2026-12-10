@@ -6,13 +6,15 @@ interface IdentityControlsProps {
   id: string
   name: string
   dutyEnabled: boolean
+  dailyExcluded?: boolean
   archived?: boolean
   disabled?: boolean
   onDutyChange(id: string, enabled: boolean): void | Promise<void>
+  onDailyChange?(id: string, excluded: boolean): void | Promise<void>
   onEdit(id: string): void
 }
 
-export function AssistantIdentityControls({id,name,dutyEnabled,archived=false,disabled=false,onDutyChange,onEdit}:IdentityControlsProps) {
+export function AssistantIdentityControls({id,name,dutyEnabled,dailyExcluded=false,archived=false,disabled=false,onDutyChange,onDailyChange,onEdit}:IdentityControlsProps) {
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
   const changeDuty = async (enabled:boolean) => {
@@ -21,8 +23,15 @@ export function AssistantIdentityControls({id,name,dutyEnabled,archived=false,di
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Kişi güncellenemedi.') }
     finally { setBusy(false) }
   }
+  const changeDaily = async (excluded:boolean) => {
+    setBusy(true);setError('')
+    try { await onDailyChange?.(id,excluded) }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Günlük liste tercihi kaydedilemedi.') }
+    finally { setBusy(false) }
+  }
   return <div className="assistant-identity-controls">
     <label className="assistant-duty-toggle"><input type="checkbox" checked={dutyEnabled} disabled={disabled||busy||archived} onChange={event=>{void changeDuty(event.currentTarget.checked)}} aria-label={`${name} nöbete dahil`} /><span>Nöbete dahil</span></label>
+    {onDailyChange ? <label className={`assistant-daily-toggle${dailyExcluded ? ' is-excluded' : ''}`}><input type="checkbox" checked={dailyExcluded} disabled={disabled||busy||archived} onChange={event=>{void changeDaily(event.currentTarget.checked)}} aria-label={`${name} günlük listeye dahil değil`} /><span>Günlük listeye dahil değil</span></label> : null}
     <button type="button" className="assistant-edit-open" disabled={disabled||busy||archived} onClick={()=>onEdit(id)} aria-label={`${name} düzenle`}>Düzenle</button>
     {error ? <p className="assistant-identity-error" role="alert">{error}</p> : null}
   </div>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ensureAssistantRegistry,retainAssistantRanks,updateAssistantProfileInPlanner,assistantDutyEnabled,setAssistantArchived,setAssistantDutyEnabled,assistantIdentityForName,renameAssistantInPlanner,renameAssistantBindings,validateAssistantRegistry} from '../src/assistantIdentity.js';
+import {ensureAssistantRegistry,retainAssistantRanks,updateAssistantProfileInPlanner,assistantDutyEnabled,assistantDailyEnabled,setAssistantDailyExcluded,setAssistantArchived,setAssistantDutyEnabled,assistantIdentityForName,renameAssistantInPlanner,renameAssistantBindings,validateAssistantRegistry} from '../src/assistantIdentity.js';
 const people=[{id:'p-active',name:'İpek',from:'2026-10-01',until:null},{id:'p-old',name:'Mezun',from:'2026-10-01',until:'2026-11-01'}];
 const seed=()=>ensureAssistantRegistry(['İpek','Mezun','Yeni Rotasyoner'],{},people,'2026-11');
 test('initial identities link the exact existing person IDs and retain current duty participation only',()=>{
@@ -81,8 +81,58 @@ test('rank-only editing preserves assignments and explicit seniority gaps throug
  assert.deepEqual(next.assistantRanks, {İpek:5,Diğer:1});
  for (const field of ['assistants','locationOwners','locationOwnersByMonth','manualAssignments','dutyRoster','rotatorRoster']) assert.deepEqual(next[field], before[field]);
  assert.deepEqual(retainAssistantRanks(next.assistants, next.assistantRanks), {İpek:5,Diğer:1});
- assert.deepEqual(retainAssistantRanks(['İpek'], next.assistantRanks), {İpek:5});
- assert.deepEqual(retainAssistantRanks(['İpek','Yeni'], {...next.assistantRanks,Yeni:3}), {İpek:5,Yeni:3});
+ assert.deepEqual(retainAssistantRanks(['İpek'], next.assistantRanks), {İpek:1});
+ assert.deepEqual(retainAssistantRanks(['İpek','Yeni'], {...next.assistantRanks,Yeni:3}), {İpek:3,Yeni:1});
+});
+
+test('removing the last first-rank assistant shifts only the leading gap and ignores removed ranks', () => {
+ const before = {Mezun:1,İpek:2,Deniz:2,Yeni:4};
+ const next = retainAssistantRanks(['İpek','Deniz','Yeni'], before);
+ assert.deepEqual(next, {İpek:1,Deniz:1,Yeni:3});
+ assert.deepEqual(before, {Mezun:1,İpek:2,Deniz:2,Yeni:4});
+ assert.deepEqual(retainAssistantRanks(['İpek','Deniz','Yeni'], next), next);
+ assert.deepEqual(retainAssistantRanks([], before), {});
+ assert.deepEqual(retainAssistantRanks(['İpek','Eksik'], before), {İpek:2,Eksik:1});
+});
+
+test('editing the last top-rank member removes newly empty leading ranks without changing duties', () => {
+ const before = planner();
+ const next = updateAssistantProfileInPlanner(before, 'q', 'Diğer', 4);
+ assert.deepEqual(next.assistantRanks, {İpek:1,Diğer:3});
+ assert.deepEqual(next.dutyRoster, before.dutyRoster);
+ assert.deepEqual(next.manualAssignments, before.manualAssignments);
+ assert.deepEqual(next.assistantRegistry, {...before.assistantRegistry,q:{...before.assistantRegistry.q,aliases:[]}});
+});
+
+test('daily exclusion is independent of duty participation and defaults to inclusion for legacy records', () => {
+ const before = seed().registry, original = structuredClone(before);
+ assert.equal(assistantDailyEnabled(before['p-active']), true);
+ assert.equal(assistantDailyEnabled(before['p-old']), true);
+ assert.equal(assistantDailyEnabled(undefined), true);
+ const next = setAssistantDailyExcluded(before, 'p-active', true);
+ assert.deepEqual(before, original);
+ assert.equal(assistantDailyEnabled(next['p-active']), false);
+ assert.equal(assistantDutyEnabled(next['p-active'], '2026-11'), true);
+ assert.deepEqual(next['p-active'].dutyHistory, before['p-active'].dutyHistory);
+ assert.equal(validateAssistantRegistry(next).valid, true);
+ const restored = setAssistantDailyExcluded(next, 'p-active', false);
+ assert.equal(assistantDailyEnabled(restored['p-active']), true);
+ const reseeded = ensureAssistantRegistry(['İpek','Mezun','Yeni Rotasyoner'], next, people, '2026-12');
+ assert.equal(reseeded.registry['p-active'].dailyExcluded, true);
+ const renamed = renameAssistantInPlanner({...planner(),assistantRegistry:{...planner().assistantRegistry,p:{...planner().assistantRegistry.p,dailyExcluded:true}}}, 'p', 'İpek Deniz');
+ assert.equal(renamed.assistantRegistry.p.dailyExcluded, true);
+});
+
+test('daily eligibility rejects invalid choices and never restores an archived assistant', () => {
+ const registry = seed().registry;
+ assert.throws(() => setAssistantDailyExcluded(registry,'none',true), /bulunamadı/);
+ assert.throws(() => setAssistantDailyExcluded(registry,'p-active','true'), /geçerli değil/);
+ const archived = setAssistantArchived(registry,'p-active',true,'2026-12');
+ assert.equal(assistantDailyEnabled(archived['p-active']), false);
+ assert.throws(() => setAssistantDailyExcluded(archived,'p-active',false), /aktif listesine/);
+ for (const dailyExcluded of [null, 0, 'false', []]) {
+  assert.equal(validateAssistantRegistry({a:{name:'İpek',dutyEnabled:true,dailyExcluded}}).valid, false);
+ }
 });
 test('invalid profiles and unavailable people never partially change name or rank', () => {
  const before = planner(), original = structuredClone(before);

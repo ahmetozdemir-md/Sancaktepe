@@ -1,4 +1,5 @@
 import BulkImportPanel from './BulkImportPanel'
+import { blockedDailyAdditions, canAddDailyAssistant, dailyAssignableAssistants, retainDailyNames } from './dailyEligibility'
 import { resolveSpecialistWorkLocations } from './workLocationMatching'
 import { prepareBulkImport, type ImportRules } from './bulkImport'
 import type {
@@ -40,7 +41,7 @@ import { canStartPortalRefresh, canAdoptPortalRefresh, type PortalRefreshContext
 import { AssistantIdentityControls } from './AssistantRegistryPanel'
 import AssistantRemovalDialog from './AssistantRemovalDialog'
 import AssistantEditDialog from './AssistantEditDialog'
-import { assistantDutyEnabled, assistantIdentityForName, ensureAssistantRegistry, updateAssistantProfileInPlanner, retainAssistantRanks, renameAssistantBindings, setAssistantDutyEnabled, setAssistantArchived } from './assistantIdentity.js'
+import { assistantDutyEnabled, assistantIdentityForName, ensureAssistantRegistry, updateAssistantProfileInPlanner, retainAssistantRanks, renameAssistantBindings, setAssistantDutyEnabled, setAssistantDailyExcluded, setAssistantArchived } from './assistantIdentity.js'
 import {
   isCloudWriteEnabled,
   isSupabaseAdminAuthRequired,
@@ -1959,11 +1960,13 @@ function sanitizePlannerState(parsed: Partial<PlannerState>, fallback: PlannerSt
   const legacyOwnersSource =
     rawLocationOwners && typeof rawLocationOwners === 'object'
       ? rawLocationOwners
-      : createDefaultLocationOwners(locations, assistants)
+      : createDefaultLocationOwners(locations, dailyAssignableAssistants({ assistants, assistantRegistry: parsed.assistantRegistry }))
   const normalizedLocationOwners = normalizeLocationOwnersByScope(
     legacyOwnersSource,
     locations,
     assistants,
+    undefined,
+    false,
   )
 
   const rawLocationOwnersByMonth = (parsed as { locationOwnersByMonth?: Record<string, unknown> })
@@ -2681,7 +2684,7 @@ function App() {
       assistantGroupLevels.map((level) => ({
         level,
         names: data.assistants.filter((assistant) => data.assistantRanks[assistant] === level),
-      })),
+      })).filter(group => group.names.length > 0),
     [assistantGroupLevels, data.assistantRanks, data.assistants],
   )
   useEffect(() => {
@@ -2729,6 +2732,7 @@ function App() {
     if (!permitted) setMode('observer')
   }, [personalActor, mode, adminSection, canManageAll, canManageLibrary, canManageDaily, canManageDuty, canWritePlanning])
   const assistantAccounts = useMemo(() => buildAssistantAccounts(!session && loginView === 'assistant' ? personalDirectory.map(account => account.name) : data.assistants), [data.assistants, personalDirectory, session, loginView])
+  const dailyAssistantNames = useMemo(() => dailyAssignableAssistants({ assistants: data.assistants, assistantRegistry: data.assistantRegistry }), [data.assistants, data.assistantRegistry])
   const shuffledAssistantAccounts = useMemo(() => {
     void assistantLoginShuffleSeed
     return shuffledCopy(assistantAccounts)
@@ -4307,7 +4311,10 @@ function App() {
             return data.locationOwners
           })()
 
-    setOwnersWorking(cloneOwnersForNormalLocations(baseOwners, data.locations, data.assistants))
+    const draftOwners = cloneOwnersForNormalLocations(baseOwners, data.locations, data.assistants)
+    setOwnersWorking(Object.fromEntries(Object.entries(draftOwners).map(([id, names]) =>
+      [id, retainDailyNames(data, names, currentMonthOwners[id] ?? [])],
+    )))
     setPostDutyPoolWorking(getPostDutyPoolForMonth(data, ownersMonth))
     setOwnersEditMode(true)
     showSuccess(`${ownersMonth} ayı oda asistanları düzenleme modunda.`)
@@ -4362,9 +4369,15 @@ function App() {
         previous.locations,
         previous.assistants,
       )
-      const copiedPostDutyPool = uniqueSortedNames(
-        getPostDutyPoolForMonth(previous, sourceMonth).filter((name) => previous.assistants.includes(name)),
-      )
+      const targetOwners = getLocationOwnersForMonth(previous, ownersMonth)
+      Object.keys(copiedOwners).forEach(id => {
+        copiedOwners[id] = retainDailyNames(previous, copiedOwners[id], targetOwners[id] ?? [])
+      })
+      const copiedPostDutyPool = uniqueSortedNames(retainDailyNames(
+        previous,
+        getPostDutyPoolForMonth(previous, sourceMonth),
+        getPostDutyPoolForMonth(previous, ownersMonth),
+      ))
 
       showSuccess(`${sourceMonth} ayındaki oda asistanları ${ownersMonth} ayına kopyalandı.`)
       return {
@@ -4858,6 +4871,14 @@ function App() {
       showWarning('Kaydetmek için geçerli bir ay seçmelisin.')
       return
     }
+    const blocked = [
+      ...blockedDailyAdditions(data, ownersWorking, getLocationOwnersForMonth(data, ownersMonth)),
+      ...blockedDailyAdditions(data, { pool: postDutyPoolWorking }, { pool: getPostDutyPoolForMonth(data, ownersMonth) }),
+    ]
+    if (blocked.length) {
+      showWarning(`${uniqueSortedNames(blocked).join(', ')} günlük listeye dahil değil. Bu kişilerin yeni atamalarını kaldırıp tekrar kaydet.`)
+      return
+    }
     if (!(await createPreChangeBackup(`before-owners-save-${ownersMonth}`, 'owners-save'))) {
       return
     }
@@ -4906,6 +4927,11 @@ function App() {
     const candidate = (ownerDrafts[locationId] ?? '').trim()
     if (!candidate) {
       showWarning('Oda asistanı için bir kişi seç.')
+      return
+    }
+
+    if (!canAddDailyAssistant(data, candidate)) {
+      showWarning(`${candidate} günlük listeye dahil değil; oda asistanı olarak eklenemez.`)
       return
     }
 
@@ -4962,6 +4988,10 @@ function App() {
       showWarning(`${candidate} asistan listesinde yok.`)
       return
     }
+    if (!canAddDailyAssistant(data, candidate)) {
+      showWarning(`${candidate} günlük listeye dahil değil; dağıtım havuzuna eklenemez.`)
+      return
+    }
     if (postDutyPoolWorking.includes(candidate)) {
       showWarning(`${candidate} zaten ${ownersMonth} ayı nöbet ertesiciler listesinde.`)
       return
@@ -5008,7 +5038,7 @@ function App() {
       const identity = assistantIdentityForName(registry, candidate)
       const nextRegistry = identity?.archived ? setAssistantArchived(registry, identity.id, false, currentMonthISO) : registry
 
-      showSuccess(`${candidate} ${assistantRankInput}. kıdem olarak eklendi.`)
+      showSuccess(`${candidate} ${nextAssistantRanks[candidate]}. kıdem olarak eklendi.`)
       return {
         ...previous,
         assistants: nextAssistants,
@@ -5288,6 +5318,16 @@ function App() {
     showSuccess(`${registry[identityId].name} · ${registryMonth} için ${enabled ? 'nöbete dahil edildi' : 'nöbet listesinden çıkarıldı'}. Önceki kayıtlar korundu.`)
   }
 
+  const changeAssistantDaily = (identityId: string, excluded: boolean) => {
+    if (!canManageAll || !isSecureCloudWriteUnlocked || isCloudSaving || bulkImportBusyRef.current || (isSupabaseConfigured && cloudState !== 'ready')) throw new Error('Kayıt bağlantısı hazır değil. Tekrar dene.')
+    if (ownersEditMode || Object.values(plannerEditModes).some(Boolean)) throw new Error('Önce açık planlama veya alan taslağını kaydet ya da iptal et.')
+    const current = latestDataRef.current
+    const registry = ensureAssistantRegistry(current.assistants, current.assistantRegistry, undefined, currentMonthISO).registry
+    const nextRegistry = setAssistantDailyExcluded(registry, identityId, excluded)
+    setData(previous => ({ ...previous, assistantRegistry: setAssistantDailyExcluded(previous.assistantRegistry ?? nextRegistry, identityId, excluded) }))
+    showSuccess(`${registry[identityId].name} ${excluded ? 'günlük listeye yeni atamalardan çıkarıldı' : 'günlük listeye yeniden dahil edildi'}.`)
+  }
+
   const saveAssistantProfile = async (identityId: string, name: string, rank: number) => {
     if (bulkImportBusyRef.current || isCloudSaving || !isSecureCloudWriteUnlocked || (isSupabaseConfigured && cloudState !== 'ready')) throw new Error('Kayıt bağlantısı hazır değil. Devam eden işlemin bitmesini bekleyip tekrar dene.')
     if (ownersEditMode || Object.values(plannerEditModes).some(Boolean)) throw new Error('Önce açık planlama veya alan taslağını kaydet ya da iptal et.')
@@ -5303,7 +5343,7 @@ function App() {
       const nextName = next.assistantRegistry![identityId].name
       setData(next)
       if (oldName !== nextName) setUserBindings(previous => renameAssistantBindings(previous, oldName, nextName))
-      showSuccess(`${nextName} bilgileri güncellendi · ${rank}. kıdem.`)
+      showSuccess(`${nextName} bilgileri güncellendi · ${next.assistantRanks[nextName]}. kıdem.`)
     } finally {
       bulkImportBusyRef.current = false
       setBulkRecordBusy(false)
@@ -5774,6 +5814,11 @@ function App() {
     const dayDraftRotatorAssignments = cloneRotatorDayAssignments(
       plannerDraftRotatorAssignments[dayKey] ?? data.rotatorAssignments[dayKey],
     )
+    const blocked = blockedDailyAdditions(data, dayDraftAssignments, data.manualAssignments[dayKey])
+    if (blocked.length) {
+      showWarning(`${blocked.join(', ')} günlük listeye dahil değil. Bu kişilerin yeni atamalarını kaldırıp tekrar kaydet.`)
+      return
+    }
     if (!(await createPreChangeBackup(`before-planner-day-save-${dayKey}`, 'planner-day-save'))) {
       return
     }
@@ -5849,6 +5894,11 @@ function App() {
     }
     if (!data.assistants.includes(candidate)) {
       showWarning(`${candidate} asistan listesinde yok.`)
+      return
+    }
+
+    if (!canAddDailyAssistant(data, candidate)) {
+      showWarning(`${candidate} günlük listeye dahil değil; günlük atama yapılamaz.`)
       return
     }
 
@@ -6022,7 +6072,7 @@ function App() {
     }
 
     const draftKey = `${dayKey}-${locationId}`
-    const selectedOwners = uniqueSortedNames(ownerSelectionDrafts[draftKey] ?? [])
+    const selectedOwners = uniqueSortedNames((ownerSelectionDrafts[draftKey] ?? []).filter(name => canAddDailyAssistant(data, name)))
     if (!selectedOwners.length) {
       showWarning('Önce oda asistanı seçeneklerinden en az bir kişi seç.')
       return
@@ -6175,7 +6225,7 @@ function App() {
       const current = uniqueSortedNames(dayAssignments[location.id] ?? [])
       const owners = (monthOwners[location.id] ?? [])
         .map((owner) => owner.trim())
-        .filter(Boolean)
+        .filter(owner => canAddDailyAssistant(plannerState, owner))
 
       if (!owners.length) {
         skippedNoOwner += 1
@@ -6906,6 +6956,7 @@ function App() {
           const draftKey = `${dayKey}-${location.id}`
           const owners = location.kind === 'normal' ? ownersForDay[location.id] ?? [] : []
           const uniqueOwners = [...new Set(owners)]
+          const selectableOwners = uniqueOwners.filter(name => canAddDailyAssistant(plannerState, name))
           const rotatorEligible = isRotatorEligibleLocation(location)
           const sectionOrder = getPlannerAssistantSectionOrder(location.site)
           const previousDayKeyForOptions = toISODate(addDays(fromISODate(dayKey), -1))
@@ -6958,7 +7009,7 @@ function App() {
           }
           const sectionMap = new Map(hospitalGroups.map((group) => [group.section, group.items]))
 
-          plannerState.assistants.forEach((assistant) => {
+          dailyAssistantNames.forEach((assistant) => {
             if (blockedLeaveNames.has(assistant)) {
               return
             }
@@ -7184,14 +7235,14 @@ function App() {
               ) : null}
 
               {location.kind === 'normal' &&
-              uniqueOwners.length > 1 &&
+              selectableOwners.length > 0 &&
               ownerSelectionDrafts[draftKey] ? (
                 <div className="owner-choice-box">
                   <p className="hint-text">
-                    Birden fazla oda asistanı var. Uygun olanları seçip onayla.
+                    Günlük listeye uygun oda asistanlarını seçip onayla.
                   </p>
                   <div className="owner-choice-grid">
-                    {uniqueOwners.map((ownerName) => {
+                    {selectableOwners.map((ownerName) => {
                       const selectedOwners = ownerSelectionDrafts[draftKey] ?? []
                       const isSelected = selectedOwners.includes(ownerName)
                       return (
@@ -7287,7 +7338,7 @@ function App() {
     )
     const unplacedAssignableNames = sortAssistantNamesByRank(
       uniqueSortedNames(
-      plannerState.assistants.filter((assistant) => {
+      dailyAssistantNames.filter((assistant) => {
         const alreadyInRoom = normalLocations.some((location) =>
           getAssignmentsForLocation(plannerState, dayKey, location).includes(assistant),
         )
@@ -8152,7 +8203,7 @@ function App() {
                 <span className="assistant-count-pill">{data.assistants.length} kişi</span>
               </div>
               <p className="subtext">
-                Eklerken kıdem seçilir. Nöbete dahil olanları ay bazında seçebilirsin; önceki kayıtlar korunur.
+                Nöbete katılımı ay bazında, günlük listeye katılımı ise kişi bazında düzenleyebilirsin. Günlük listeden çıkarılan kişiler yeni atamalarda seçilemez; mevcut kayıtlar korunur.
               </p>
 
               <div className="form-row assistant-add-row">
@@ -8191,7 +8242,7 @@ function App() {
                         return <article key={identity?.id ?? assistant} className="assistant-chip assistant-identity-card">
                           <strong className="assistant-chip-name">{assistant}</strong>
                           <button type="button" className="assistant-card-remove" aria-label={`${assistant} isimli asistanı çıkar`} title="Asistanı çıkar" disabled={!isSecureCloudWriteUnlocked || isCloudSaving || bulkRecordBusy || (isSupabaseConfigured && cloudState !== 'ready') || ownersEditMode || Object.values(plannerEditModes).some(Boolean)} onClick={() => setAssistantRemovalTarget(assistant)}><span aria-hidden="true">×</span></button>
-                          {identity ? <AssistantIdentityControls id={identity.id} name={assistant} dutyEnabled={assistantDutyEnabled(identity, registryMonth) ?? false} archived={identity.archived} disabled={!isSecureCloudWriteUnlocked || isCloudSaving || bulkRecordBusy || (isSupabaseConfigured && cloudState !== 'ready') || ownersEditMode || Object.values(plannerEditModes).some(Boolean)} onDutyChange={changeAssistantDuty} onEdit={setAssistantEditingId} /> : <span>Kişi kaydı bekleniyor…</span>}
+                          {identity ? <AssistantIdentityControls id={identity.id} name={assistant} dutyEnabled={assistantDutyEnabled(identity, registryMonth) ?? false} dailyExcluded={identity.dailyExcluded === true} archived={identity.archived} disabled={!isSecureCloudWriteUnlocked || isCloudSaving || bulkRecordBusy || (isSupabaseConfigured && cloudState !== 'ready') || ownersEditMode || Object.values(plannerEditModes).some(Boolean)} onDutyChange={changeAssistantDuty} onDailyChange={changeAssistantDaily} onEdit={setAssistantEditingId} /> : <span>Kişi kaydı bekleniyor…</span>}
                         </article>
                       })}
                     </div>
@@ -8351,7 +8402,7 @@ function App() {
                           }
                         >
                           <option value="">Oda asistanı seç</option>
-                          {data.assistants.map((assistant) => (
+                          {dailyAssistantNames.map((assistant) => (
                             <option key={`${location.id}-owner-${assistant}`} value={assistant}>
                               {assistant}
                             </option>
@@ -8400,7 +8451,7 @@ function App() {
                   onChange={(event) => setPostDutyPoolDraft(event.target.value)}
                 >
                   <option value="">Asistan seç</option>
-                  {data.assistants.map((assistant) => (
+                  {dailyAssistantNames.map((assistant) => (
                     <option key={`post-duty-pool-option-${assistant}`} value={assistant}>
                       {assistant}
                     </option>
