@@ -53,7 +53,7 @@ node --test tests/bulkImport.test.mjs tests/workLocationMatching.test.mjs
 
 Yeni kurulumda `supabase/001_portal_state.sql` ile başlayan numaralı SQL geçişlerini sırayla uygula.
 Otomatik/manüel yedek geçmişi `002_portal_state_history.sql` ile kurulur. Güncel kişisel giriş,
-yetki ve onay akışı için aşağıdaki **Güncel dağıtım sırası** bölümündeki 016–021 geçişleri de gereklidir.
+yetki ve onay akışı için aşağıdaki **Güncel dağıtım sırası** bölümündeki 016–022 geçişleri de gereklidir.
 
 ## Rehberler
 
@@ -155,13 +155,28 @@ tarihsel kurulum adımlarıdır. 016 eski ortak oturumları iptal eder ve asista
 Giriş denemeleri hesap, IP ve toplam istek düzeyinde sunucuda sınırlandırılır; tarayıcı
 verilerini silmek bu sınırları sıfırlamaz. Hesabın arşivlenmesi veya şifre sıfırlama mevcut erişimi keser.
 
+## Kişisel bildirimler
+
+**Bildirim Gönder** yalnız admin ve **Tüm yetkiler** sahibi kişilere açıktır. Birden fazla
+kıdem ve/veya bireysel asistan seçimi birleştirilir; aynı kişi mesajı bir kez alır. Alıcılar
+gönderim anında sabitlenir. Metin düz yazı olarak gösterilir; HTML çalıştırılmaz. Gönderim
+tekrar denendiğinde aynı istek kimliği ikinci bir mesaj oluşturmaz.
+
+Bildirim düğmesi mesajlar, nöbet değişiklikleri ve rehber taleplerinin geçmişini ayrı bir
+sayfada açar. Okunmayanlar ayrıca etiketlenir ve farklı renkte görünür. **Okudum**, o
+bildirimin açılışta tekrar gösterilmesini durdurur. **Daha sonra tekrar göster**, bildirimi
+okunmamış bırakır ve sonraki uygulama açılışında yeniden gösterir. Bu tercihler hesaba
+kaydedilir; bir talebi okumak onu onaylamaz. Talebin durumu değişirse yeni sonucu tekrar
+okunmamış olur. Gönderilen mesajlar ve toplam okunma sayıları yönetim bölümünde görülebilir.
+
 ## Güncel dağıtım sırası
 
 Ön koşul: 001–015 geçişleri ve güvenli Supabase admin kurulumu tamamlanmış olmalıdır.
 Veritabanı ve Edge Function güncellemeleri web istemcisinden önce dağıtılır:
 
 1. `016_personal_accounts.sql` → `017_library_revisions.sql` → `018_duty_swaps.sql` →
-   `019_temporary_pin_lookup.sql` → `020_daily_eligibility.sql` → `021_nonexpiring_temporary_pins.sql` sırasıyla uygulanır. 019 öncesinde oluşturulmuş geçici PIN'ler
+   `019_temporary_pin_lookup.sql` → `020_daily_eligibility.sql` → `021_nonexpiring_temporary_pins.sql` →
+   `022_notifications.sql` sırasıyla uygulanır. 019 öncesinde oluşturulmuş geçici PIN'ler
    varsa, veritabanı sahibi özel başlangıç dosyasındaki değerleri mevcut bcrypt hash'leriyle
    doğrulayıp yalnız `temporary_pin_fingerprint` alanını geriye doldurur; PIN'ler değiştirilmez.
    Tamamlanana kadar eski kayıtlar için güvenli bcrypt karşılaştırması kullanılır ancak çok
@@ -178,7 +193,7 @@ Veritabanı ve Edge Function güncellemeleri web istemcisinden önce dağıtıl�
 Eski `library-contributions` giriş akışı 017 ile kapatılır; ayrı rehber şifresi oluşturulmaz.
 SQL regresyonları `tests/personal-accounts-db.sql`, `tests/library-revisions-db.sql`,
 `tests/duty-swaps-db.sql`, `tests/temporary-pin-lookup-db.sql`, `tests/daily-eligibility-db.sql`
-ve `tests/nonexpiring-temporary-pins-db.sql` dosyalarındadır.
+`tests/nonexpiring-temporary-pins-db.sql` ve `tests/notifications-db.sql` dosyalarındadır.
 Sentetik kayıtlarla çalışır ve sonunda `ROLLBACK` yaparlar. İstemcinin kısmi başarısızlıkta
 şifreleri koruması `tests/provisionBatches.test.mjs` ile sınanır.
 
@@ -263,7 +278,7 @@ Kaynak bağlantıları mevcut içerik rehberlerini yönlendirme rehberine dönü
 
 1 MB sınırı hem seçilen özgün dosyada hem dönüştürülen/yüklenen dosyada uygulanır; sunucu ve özel
 Storage bucket da 1.048.576 bayt üzerini reddeder. Önceden yüklenmiş dosyalar silinmez.
-014 tarihsel dosya sınırı geçişidir; güncel dağıtım için 016–021 ve `library-assets`
+014 tarihsel dosya sınırı geçişidir; güncel dağıtım için 016–022 ve `library-assets`
 Edge Function sırası yukarıdaki **Güncel dağıtım sırası** bölümünde açıklanmıştır.
 `tests/libraryLinks.test.mjs` URL ve boyut sınırlarını; `tests/library-links-db.sql` onayı ve
 sunucu sınırlarını geri alınan işlemlerle doğrular.

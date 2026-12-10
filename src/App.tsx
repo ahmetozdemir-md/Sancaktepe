@@ -31,7 +31,9 @@ import { loginDirectory, loginPersonal, logoutPersonal, getPersonalActor, getPer
 import AccountManagement, { CredentialNotice, type TemporaryCredential } from './access/AccountManagement'
 import ChangePin from './access/ChangePin'
 import { scopedSchedulePayload, mergeSavedScheduleView } from './access/scopedSchedulePayload'
-import NotificationHub from './access/NotificationHub'
+import { NotificationBell, NotificationPage, NotificationStartupDialog } from './access/NotificationHub'
+import { useNotifications } from './access/notifications'
+import NotificationComposer from './access/NotificationComposer'
 import DutySwapPanel from './access/DutySwapPanel'
 import './access/access.css'
 import type { PublishedPortalPayload } from './dutyPlannerCloud'
@@ -82,6 +84,7 @@ type AdminSection =
   | 'password'
   | 'permissions'
   | 'swaps'
+  | 'sendNotification'
 type ObserverSection = 'myPanel' | 'personWeek' | 'dailyMap' | 'library' | 'mcq' | 'swaps'
 type LoginView = 'choose' | 'admin' | 'assistant-password' | 'assistant'
 type AssistantAccessTarget = 'assistant' | 'specialist'
@@ -2357,6 +2360,7 @@ function App() {
   const [newCredentials, setNewCredentials] = useState<TemporaryCredential[]>([])
   const [openedRevisionId, setOpenedRevisionId] = useState<string | undefined>()
   const [openedSwapId, setOpenedSwapId] = useState<string | null>(null)
+  const [notificationPageOpen, setNotificationPageOpen] = useState(false)
   const personalReady = Boolean(personalActor && !personalActor.must_change_password)
   const canManageAll = session?.role === 'admin' || Boolean(personalReady && personalActor?.permissions.full)
   const canManageDaily = canManageAll || Boolean(personalReady && personalActor?.permissions.daily)
@@ -2385,6 +2389,8 @@ function App() {
       : 'Güvenli admin modu kapalı.',
   )
   const [isAdminCloudAuthVerified, setIsAdminCloudAuthVerified] = useState(!isSupabaseAdminAuthRequired)
+  const notificationSessionKey = personalReady ? personalActor?.id ?? null : session?.role === 'admin' && isAdminCloudAuthVerified ? `admin:${adminCloudAuthEmail.trim().toLocaleLowerCase('en-US')}` : null
+  const notifications = useNotifications(notificationSessionKey)
   const [assistantUsernameInput, setAssistantUsernameInput] = useState('')
   const [assistantUserPickerOpen, setAssistantUserPickerOpen] = useState(false)
   const [assistantLoginShuffleSeed, setAssistantLoginShuffleSeed] = useState(0)
@@ -4003,6 +4009,7 @@ function App() {
     setNewCredentials([])
     setOpenedSwapId(null)
     setOpenedRevisionId(undefined)
+    setNotificationPageOpen(false)
     setLibraryAdminOpened(false)
     setMcqOpened(false)
     if (session?.role === 'admin' && supabase) {
@@ -4043,6 +4050,7 @@ function App() {
     if (!canManageAll && !(section === 'library' && canManageLibrary) && !(section === 'planner' && canManageDaily) && !(section === 'duty' && canManageDuty) && !(section === 'bulkImport' && canWritePlanning)) { showWarning('Bu bölüm için yetkin yok.'); return }
     if (section === 'library') setLibraryAdminOpened(true)
     if (section === 'mcq') setMcqOpened(true)
+    setNotificationPageOpen(false)
     setAdminSection(section)
     setMode('admin')
     if (section === 'backups') {
@@ -4062,6 +4070,7 @@ function App() {
   }
 
   const selectObserverSection = (section: ObserverSection) => {
+    setNotificationPageOpen(false)
     if (section === 'mcq') setMcqOpened(true)
     if (section === 'personWeek') {
       randomizeObserverPersonList()
@@ -7953,10 +7962,7 @@ function App() {
           ) : null}
 
           <div className="header-actions">
-            {canManageAll || personalReady ? <NotificationHub key={personalActor?.id ?? 'admin'} canApprove={canManageAll} onOpen={(kind,id) => {
-              if (kind === 'guide') { setOpenedRevisionId(id); selectAdminSection('library') }
-              else { setOpenedSwapId(id); if (canManageAll) selectAdminSection('swaps'); else selectObserverSection('swaps') }
-            }} /> : null}
+            {notificationSessionKey ? <NotificationBell controller={notifications} onOpen={() => { setNotificationPageOpen(true); window.scrollTo({ top: 0 }) }} /> : null}
             <button
               type="button"
               className="ghost-button"
@@ -7976,6 +7982,12 @@ function App() {
 
       <CredentialNotice credentials={newCredentials} onClose={() => setNewCredentials([])} />
 
+      {notificationSessionKey ? <NotificationStartupDialog controller={notifications} onOpenInbox={() => { setNotificationPageOpen(true); window.scrollTo({ top: 0 }) }} /> : null}
+      {notificationPageOpen && notificationSessionKey ? <NotificationPage controller={notifications} onBack={() => setNotificationPageOpen(false)} onOpenRequest={(kind, id) => {
+        if (kind === 'guide') { setOpenedRevisionId(id); selectAdminSection('library') }
+        else { setOpenedSwapId(id); if (canManageAll) selectAdminSection('swaps'); else selectObserverSection('swaps') }
+      }} /> : null}
+      <div className="portal-module-surface" hidden={notificationPageOpen && Boolean(notificationSessionKey)}>
       {mode === 'admin' && canManageAny ? (
         <main className="stack-layout">
           <section className="card fade-up delay-2 section-switcher">
@@ -7991,6 +8003,7 @@ function App() {
                 ['mcq', 'MCQ', canManageAll],
                 ['swaps', 'Nöbet Değişikliği', canManageAll],
                 ['permissions', 'Yetkilendirme', canManageAll],
+                ['sendNotification', 'Bildirim Gönder', canManageAll],
                 ['backups', 'Yedekler', canManageAll],
                 ['loginEvents', 'Girişler', canManageAll],
                 ['password', 'Şifreler', canManageAll],
@@ -8991,6 +9004,7 @@ function App() {
           ) : null}
 
           {adminSection === 'permissions' && canManageAll ? <AccountManagement /> : null}
+          {adminSection === 'sendNotification' && canManageAll ? <NotificationComposer /> : null}
           {adminSection === 'swaps' && canManageAll ? <DutySwapPanel actorId={personalActor?.id} canApprove selectedRequestId={openedSwapId} onChanged={() => { setPortalRefreshNonce(value => value + 1); window.dispatchEvent(new Event('portal-requests-changed')) }} /> : null}
           {adminSection === 'password' && canManageAll ? (
             <>
@@ -9761,6 +9775,7 @@ function App() {
 
         </main>
       )}
+      </div>
       {assistantEditingId && editingAssistant && canManageAll ? <AssistantEditDialog key={assistantEditingId} name={editingAssistant.name} rank={data.assistantRanks[editingAssistant.name] ?? 1} rankOptions={assistantInputLevels} disabled={!isSecureCloudWriteUnlocked || isCloudSaving || bulkRecordBusy || (isSupabaseConfigured && cloudState !== 'ready')} onSave={(name, rank) => saveAssistantProfile(assistantEditingId, name, rank)} onCancel={() => setAssistantEditingId(null)} onRemove={() => { setAssistantRemovalTarget(editingAssistant.name); setAssistantEditingId(null) }} /> : null}
       {assistantRemovalTarget && canManageAll ? <AssistantRemovalDialog name={assistantRemovalTarget} disabled={!data.assistants.includes(assistantRemovalTarget) || !isSecureCloudWriteUnlocked || isCloudSaving || bulkRecordBusy || (isSupabaseConfigured && cloudState !== 'ready') || ownersEditMode || Object.values(plannerEditModes).some(Boolean)} onCancel={() => setAssistantRemovalTarget(null)} onConfirm={() => void runBulkRecordChange(() => { removeAssistant(assistantRemovalTarget); setAssistantRemovalTarget(null) })} /> : null}
       {appFooter}

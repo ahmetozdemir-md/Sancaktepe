@@ -28,6 +28,8 @@
   overflow-x: clip;
 }
 
+.portal-module-surface:not([hidden]) { display: contents; }
+
 .page-shell.weekly-export-shell {
   overflow-x: visible;
 }
