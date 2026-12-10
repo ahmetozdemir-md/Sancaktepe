@@ -1,0 +1,33 @@
+.duty-swap-roster{border-top:1px solid #dce7e2;padding-top:18px;margin:4px 0 20px;min-width:0}
+.duty-swap-roster-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+.duty-swap-roster-heading h3{margin:0;font-size:15px;color:#213e36}
+.duty-swap-roster-heading>span,.duty-swap-roster-hint{font-size:12px;color:#60776d}
+.duty-swap-roster-hint{margin:7px 0 14px;line-height:1.5}
+.duty-swap-roster-days{display:grid;gap:14px;margin-top:12px}
+.duty-swap-roster-day{border:1px solid #d8e3dc;border-radius:12px;overflow:hidden;min-width:0;background:#fbfdfb}
+.duty-swap-roster-day>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;background:#edf4ef;border-bottom:1px solid #d8e3dc}
+.duty-swap-roster-day h4{margin:0;font-size:14px;font-weight:700;color:#26483c}
+.duty-swap-roster-day>header>span{font-size:12px;color:#567162;white-space:nowrap}
+.duty-swap-roster-sites{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.duty-swap-roster-site{padding:14px;min-width:0}
+.duty-swap-roster-site+.duty-swap-roster-site{border-left:1px solid #e0e8e2}
+.duty-swap-roster-site h5{margin:0 0 10px;font-size:13px;color:#325a49;letter-spacing:.01em}
+.duty-swap-roster-site ul{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+.duty-swap-roster-person,.duty-swap-roster-specialists li{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:13px;padding:6px 8px;line-height:1.4;overflow-wrap:anywhere;color:#304d42}
+.duty-swap-roster-person small,.duty-swap-roster-specialists small{font-size:11px;color:#62766b;white-space:nowrap}
+.duty-swap-roster-change{border:1px solid #e3c88e;border-radius:9px;padding:10px;background:#fff8e9;overflow-wrap:anywhere;position:relative}
+.duty-swap-roster-change-label{display:block;margin-bottom:8px;font-size:10px;font-weight:750;letter-spacing:.035em;text-transform:uppercase;color:#7b5619}
+.duty-swap-roster-before,.duty-swap-roster-after{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 8px;font-size:14px;line-height:1.4}
+.duty-swap-roster-before{color:#756957}
+.duty-swap-roster-after{color:#155c43;font-weight:700}
+.duty-swap-roster-caption{flex-basis:100%;font-size:10px;font-weight:500;color:#766445}
+.duty-swap-roster-after .duty-swap-roster-caption{color:#416d57}
+.duty-swap-roster-before small,.duty-swap-roster-after small{font-size:11px;font-weight:500;white-space:nowrap}
+.duty-swap-roster-change-arrow{display:block;line-height:1.2;margin:3px 0;color:#927445;font-size:17px}
+.duty-swap-roster-specialists{margin-top:12px;padding-top:11px;border-top:1px dashed #d5dfd8}
+.duty-swap-roster-specialists h6{font-size:11px;font-weight:600;color:#62766b;margin:0 0 5px}
+.duty-swap-roster-specialists li{font-size:12px;padding:4px 8px}
+.duty-swap-roster-empty{font-size:12px;color:#718477;margin:0;padding:8px;line-height:1.5}
+.duty-swap-roster-day>.duty-swap-roster-empty{padding:15px}
+.duty-swap-roster-warning{font-size:13px;line-height:1.5;padding:11px 13px;border-radius:9px;border:1px solid #e4cda2;background:#fff7e6;color:#765522}
+@media(max-width:640px){.duty-swap-roster-sites{grid-template-columns:1fr}.duty-swap-roster-site+.duty-swap-roster-site{border-left:0;border-top:1px solid #e0e8e2}.duty-swap-roster-day>header{align-items:flex-start}.duty-swap-roster-day h4{font-size:13px}.duty-swap-roster-site{padding:12px}.duty-swap-roster-before,.duty-swap-roster-after{font-size:14px}.duty-swap-roster-heading{gap:5px}.duty-swap-roster-person{padding:7px 8px}}

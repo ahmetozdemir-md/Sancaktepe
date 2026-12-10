@@ -53,7 +53,7 @@ node --test tests/bulkImport.test.mjs tests/workLocationMatching.test.mjs
 
 Yeni kurulumda `supabase/001_portal_state.sql` ile başlayan numaralı SQL geçişlerini sırayla uygula.
 Otomatik/manüel yedek geçmişi `002_portal_state_history.sql` ile kurulur. Güncel kişisel giriş,
-yetki ve onay akışı için aşağıdaki **Güncel dağıtım sırası** bölümündeki 016–022 geçişleri de gereklidir.
+yetki ve onay akışı için aşağıdaki **Güncel dağıtım sırası** bölümündeki 016–023 geçişleri de gereklidir.
 
 ## Rehberler
 
@@ -176,7 +176,7 @@ Veritabanı ve Edge Function güncellemeleri web istemcisinden önce dağıtıl�
 
 1. `016_personal_accounts.sql` → `017_library_revisions.sql` → `018_duty_swaps.sql` →
    `019_temporary_pin_lookup.sql` → `020_daily_eligibility.sql` → `021_nonexpiring_temporary_pins.sql` →
-   `022_notifications.sql` sırasıyla uygulanır. 019 öncesinde oluşturulmuş geçici PIN'ler
+   `022_notifications.sql` → `023_duty_swap_rosters.sql` sırasıyla uygulanır. 019 öncesinde oluşturulmuş geçici PIN'ler
    varsa, veritabanı sahibi özel başlangıç dosyasındaki değerleri mevcut bcrypt hash'leriyle
    doğrulayıp yalnız `temporary_pin_fingerprint` alanını geriye doldurur; PIN'ler değiştirilmez.
    Tamamlanana kadar eski kayıtlar için güvenli bcrypt karşılaştırması kullanılır ancak çok
@@ -251,6 +251,8 @@ klinik doğruluk incelemesinin veya antivirüs taramasının yerini tutmaz.
 
 ### Nöbet değişikliği ve bildirimler
 
+Admin ve tüm yetkililer, talebin altında ilgili günlerin yayımlanmış nöbet ekiplerini hastanelere göre görür. Asistan kıdemleri ve nöbetçi uzmanlar da gösterilir. Bekleyen taleplerde değişecek iki yer mevcut kişi → onay sonrası kişi olarak işaretlenir; kimlik/tarih/hastane eşleşmiyorsa değişiklik tahmin edilmez. Aynı gün tek kez gösterilir. Onay önizlemesi güncel ekip bilgisini kendi revizyonuyla birlikte yeniden alır.
+
 Asistan **Nöbet Değişikliği** sekmesinde kendi yayımlanmış nöbet tarihini, karşı tarafı ve
 o kişinin nöbet tarihini seçer. Bugün ve sonraki tarihler Türkiye saatine göre sunulur.
 Karşı taraf kabul ettikten sonra talep yönetici onayına geçer. Farklı kıdem ve hastaneler
@@ -278,7 +280,7 @@ Kaynak bağlantıları mevcut içerik rehberlerini yönlendirme rehberine dönü
 
 1 MB sınırı hem seçilen özgün dosyada hem dönüştürülen/yüklenen dosyada uygulanır; sunucu ve özel
 Storage bucket da 1.048.576 bayt üzerini reddeder. Önceden yüklenmiş dosyalar silinmez.
-014 tarihsel dosya sınırı geçişidir; güncel dağıtım için 016–022 ve `library-assets`
+014 tarihsel dosya sınırı geçişidir; güncel dağıtım için 016–023 ve `library-assets`
 Edge Function sırası yukarıdaki **Güncel dağıtım sırası** bölümünde açıklanmıştır.
 `tests/libraryLinks.test.mjs` URL ve boyut sınırlarını; `tests/library-links-db.sql` onayı ve
 sunucu sınırlarını geri alınan işlemlerle doğrular.

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { validateAssignment } from '../../public/nobet-planlayici/domain.js'
 import { approveDutySwap, announceDutySwapChange, createDutySwap, dutyDateLabel, dutySwapStatusLabel, listDutySwaps, previewDutySwap, respondDutySwap, type DutySwap, type DutySwapList, type DutySwapPreview } from './dutySwaps'
 import './dutySwaps.css'
+import DutySwapRoster from './DutySwapRoster'
 
 interface Props { actorId?: string; canApprove?: boolean; onChanged?: () => void; selectedRequestId?: string | null }
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'İşlem tamamlanamadı. Yeniden dene.'
@@ -24,6 +25,7 @@ function ReviewDialog({ preview, busy, error, onClose, onApprove }: { preview: D
     <header><div><p className="eyebrow">YÖNETİCİ ONAYI</p><h2 id="swap-review-title">Nöbet değişikliğini incele</h2></div><button type="button" className="ghost-button" disabled={busy} onClick={onClose} aria-label="Önizlemeyi kapat">×</button></header>
     <p>Onayladığında aşağıdaki iki görev hem çalışma listesinde hem nöbet programında birlikte güncellenir.</p>
     <div className="duty-swap-table-wrap"><table><thead><tr><th>Tarih / hastane</th><th>Şu an</th><th>Onaydan sonra</th></tr></thead><tbody>{preview.duties.map((duty, index) => <tr key={`${duty.date}-${index}`}><td>{dutyDateLabel(duty.date)}<small>{duty.site}</small></td><td>{duty.before}</td><td><strong>{duty.after}</strong></td></tr>)}</tbody></table></div>
+    <DutySwapRoster request={preview.request} days={preview.rosterDays ?? []} />
     <h3>Günlük çalışma planına etkisi</h3>
     {preview.dailyChanges.length ? <ul className="duty-swap-change-list">{preview.dailyChanges.map((change, index) => <li key={index}><strong>{change.name}</strong> · {dutyDateLabel(change.date)}<span>{change.site} / {change.location} görevi kaldırılacak. {change.reason}.</span></li>)}</ul> : <p>Günlük çalışma listesinden kaldırılması gereken oda görevi bulunmuyor.</p>}
     <p className="hint-text">{preview.note}</p>
@@ -119,6 +121,7 @@ export default function DutySwapPanel({ actorId, canApprove, onChanged, selected
     <div className="duty-swap-requests">{requests.map(request => <article className={`duty-swap-request${request.actionRequired ? ' action-required' : ''}`} key={request.id} id={`duty-swap-${request.id}`} tabIndex={-1}>
       <div className="duty-swap-request-top"><span className={`duty-swap-status status-${request.status}`}>{dutySwapStatusLabel[request.status]}</span><small>{new Date(request.created_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}</small></div>
       <div className="duty-swap-pair"><div><strong>{request.requester_name}</strong><span>{dutyDateLabel(request.requester_date)}</span><small>{request.requester_site}</small></div><span className="duty-swap-arrow" aria-label="ile değiştirilecek">⇄</span><div><strong>{request.partner_name}</strong><span>{dutyDateLabel(request.partner_date)}</span><small>{request.partner_site}</small></div></div>
+      {manager ? <DutySwapRoster request={request} days={data?.rosterDays ?? []} /> : null}
       {request.review_note ? <p className="duty-swap-note">{request.review_note}</p> : null}
       {pending(request) ? <div className="duty-swap-actions">
         {request.status === 'awaiting_partner' && request.partner_id === identity ? <button type="button" disabled={busy} onClick={() => void respond(request, 'accept')}>Kabul et ve yöneticiye gönder</button> : null}

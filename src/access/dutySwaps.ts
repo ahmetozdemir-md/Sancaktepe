@@ -1,5 +1,6 @@
 import { portalRpc } from './client'
 import type { RichPlannerState } from '../dutyPlannerCloud'
+import type { SwapRosterDay } from './dutySwapRosterModel'
 
 export type DutySwapStatus = 'awaiting_partner' | 'awaiting_admin' | 'approved' | 'rejected' | 'cancelled' | 'conflict'
 export interface DutySwap {
@@ -21,7 +22,7 @@ export interface DutySwap {
   actionRequired: boolean
 }
 export interface SwapPerson { id: string; name: string; duties: Array<{ date: string; site: string }> }
-export interface DutySwapList { actorId: string; canApprove: boolean; people: SwapPerson[]; requests: DutySwap[] }
+export interface DutySwapList { actorId: string; canApprove: boolean; people: SwapPerson[]; requests: DutySwap[]; rosterDays: SwapRosterDay[]; rosterRevision: string | null }
 export interface SwapDailyChange { date: string; name: string; locationId: string; location: string; site: string; reason: string; action: 'remove' }
 export interface DutySwapPreview {
   request: DutySwap
@@ -32,6 +33,7 @@ export interface DutySwapPreview {
   warnings: string[]
   note: string
   draft: RichPlannerState
+  rosterDays: SwapRosterDay[]
 }
 export interface DutySwapApproval { request: DutySwap; applied: boolean; portalRevision?: string; draftRevision?: number; payload?: Record<string, unknown> }
 
