@@ -1,4 +1,4 @@
--- Run after 016 (and compatible later migrations). All staff, credentials and writes roll back.
+-- Run after 021 (personal accounts with nonexpiring temporary PINs). All staff, credentials and writes roll back.
 begin;
 create function pg_temp.personal_assert(ok boolean,message text) returns void language plpgsql as $$
 begin
@@ -212,7 +212,11 @@ do $$ declare i integer; result jsonb; correct_pin text:=current_setting('qa.res
   perform pg_temp.personal_assert(result ? 'token','admin reset clears account lockout');
   perform set_config('qa.token_b',result->>'token',true);
   update public.portal_accounts set temporary_expires_at=now()-interval '1 second' where id='qa-personal-b';
-  perform pg_temp.personal_assert(public.portal_actor(current_setting('qa.token_b')) is null,'expired temporary PIN/session blocked');
+  perform pg_temp.personal_assert(public.portal_actor(current_setting('qa.token_b'))->>'id'='qa-personal-b','legacy temporary PIN expiry no longer invalidates an active first-change session');
+  update public.portal_personal_sessions set expires_at=now()-interval '1 second' where account_id='qa-personal-b';
+  perform pg_temp.personal_assert(public.portal_actor(current_setting('qa.token_b')) is null,'temporary authentication session still expires');
+  result:=public.portal_pin_login('qa-personal-b',current_setting('qa.reset_pin_b'),repeat('e',64));
+  perform pg_temp.personal_assert(result ? 'token' and (result#>>'{actor,must_change_password}')::boolean,'same initial PIN can start another mandatory-change session after session expiry');
 end $$;
 
 -- Renaming keeps stable identity; archiving revokes existing sessions immediately.

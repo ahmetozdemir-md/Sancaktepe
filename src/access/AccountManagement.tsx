@@ -8,7 +8,7 @@ export type TemporaryCredential = { id: string; name: string; temporaryPin: stri
 
 function downloadCredentials(credentials: TemporaryCredential[]) {
   const content = '\uFEFFASİSTAN GİRİŞ ŞİFRELERİ\n' +
-    'Bu şifreler ilk giriş içindir. Girişten sonra yeni dört haneli şifre oluşturulması zorunludur.\n' +
+    'Bu şifrelerin süre sınırı yoktur; kişi yeni şifresini belirleyene kadar geçerlidir. İlk girişte yeni dört haneli şifre oluşturulması zorunludur.\n' +
     'Her kişiye yalnız kendi şifresini iletin.\n\n' + credentials.map(item => `${item.name}\t${item.temporaryPin}`).join('\n') + '\n'
   const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }))
   const link = document.createElement('a'); link.href = url; link.download = 'asistan-gecici-sifreleri.txt'; link.click()
@@ -18,7 +18,7 @@ function downloadCredentials(credentials: TemporaryCredential[]) {
 export function CredentialNotice({ credentials, onClose }: { credentials: TemporaryCredential[]; onClose: () => void }) {
   if (!credentials.length) return null
   return <section className="card access-credentials" role="status"><h3>Yeni giriş şifreleri hazır</h3>
-    <p>Bu şifreler yalnız şimdi gösterilir. İlk girişte kişisel şifre belirlenir.</p>
+    <p>Bu şifreler yalnız şimdi gösterilir; kişi değiştirene kadar geçerlidir. İlk girişte yeni kişisel şifre belirlenir.</p>
     <ul>{credentials.map(item => <li key={item.id}><strong>{item.name}</strong><code>{item.temporaryPin}</code></li>)}</ul>
     <div className="access-actions"><button type="button" onClick={() => downloadCredentials(credentials)}>Şifre dosyasını indir</button><button type="button" className="ghost-button" onClick={onClose}>Kapat</button></div>
   </section>
@@ -77,7 +77,7 @@ export default function AccountManagement({ mode = 'permissions' }: { mode?: 'pe
     finally { setBusy(false) }
   }
   return <><section className="card access-management"><div className="access-heading"><div><p className="eyebrow">Kişisel hesaplar</p><h2>{mode === 'permissions' ? 'Yetkilendirme' : 'Asistan Şifresi Sıfırla'}</h2></div><button type="button" className="ghost-button" disabled={loading || busy} onClick={() => void refresh()}>Yenile</button></div>
-    <p className="subtext">{mode === 'permissions' ? 'Birden fazla asistana yetki verebilirsin. Günlük ve nöbet listesi yetkileri ilgili alanın tamamını yönetir. Rehber değişiklikleri onaya gider; tüm yetkililer yayımlayabilir ve talepleri onaylayabilir.' : 'Asistanı seçip yeni dört haneli geçici şifre oluştur. Önceki şifresi ve açık oturumları geçersiz olur.'}</p>
+    <p className="subtext">{mode === 'permissions' ? 'Birden fazla asistana yetki verebilirsin. Günlük ve nöbet listesi yetkileri ilgili alanın tamamını yönetir. Rehber değişiklikleri onaya gider; tüm yetkililer yayımlayabilir ve talepleri onaylayabilir.' : 'Asistanı seçip yeni dört haneli geçici şifre oluştur. Bu şifre, kişi değiştirene kadar geçerlidir. Önceki şifresi ve açık oturumları geçersiz olur.'}</p>
     {error ? <p className="notice warning" role="alert">{error}</p> : null}{notice ? <p className="notice success" role="status">{notice}</p> : null}
     {loading && !accounts.length ? <p role="status">Hesaplar yükleniyor…</p> : mode === 'permissions' ? <div className="access-table-wrap"><table className="access-table"><thead><tr><th scope="col">Asistan</th><th scope="col">Rehberler</th><th scope="col">Günlük liste</th><th scope="col">Nöbet listesi</th><th scope="col">Tüm yetkiler</th><th scope="col">İşlem</th></tr></thead><tbody>{accounts.map(account => <PermissionRow key={`${account.id}-${JSON.stringify(account.permissions)}`} account={account} onSaved={() => { setNotice(`${account.name} için yetkiler kaydedildi.`); void refresh(); window.dispatchEvent(new Event('portal-access-changed')) }} />)}</tbody></table>{!accounts.length ? <p>Henüz kişisel hesap bulunmuyor.</p> : null}</div> : <div className="access-reset"><label>Asistan<select value={selected} onChange={event => { setSelected(event.target.value); setNotice('') }}><option value="">Asistan seç</option>{accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}</select></label><button type="button" disabled={!selected || busy} onClick={() => void reset()}>{busy ? 'Sıfırlanıyor…' : 'Şifreyi sıfırla'}</button></div>}
     {mode === 'permissions' ? <div className="access-provision"><p className="hint-text">Yeni eklenen asistanların hesapları otomatik hazırlanır. Eksik hesap varsa mevcut şifreleri değiştirmeden tamamlayabilirsin.</p><button type="button" className="ghost-button" disabled={busy || loading} onClick={() => void provision()}>Eksik hesapları tamamla</button></div> : null}

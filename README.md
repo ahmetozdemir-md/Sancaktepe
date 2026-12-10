@@ -53,7 +53,7 @@ node --test tests/bulkImport.test.mjs tests/workLocationMatching.test.mjs
 
 Yeni kurulumda `supabase/001_portal_state.sql` ile başlayan numaralı SQL geçişlerini sırayla uygula.
 Otomatik/manüel yedek geçmişi `002_portal_state_history.sql` ile kurulur. Güncel kişisel giriş,
-yetki ve onay akışı için aşağıdaki **Güncel dağıtım sırası** bölümündeki 016–020 geçişleri de gereklidir.
+yetki ve onay akışı için aşağıdaki **Güncel dağıtım sırası** bölümündeki 016–021 geçişleri de gereklidir.
 
 ## Rehberler
 
@@ -130,7 +130,8 @@ ve Toplu Veri Girişi ile aynı isimli silme onayını açar. Vazgeçmek kayıtl
 
 Asistan girişinde isim seçilir ve kişiye ait **4 haneli şifre** girilir. Mevcut ve yeni
 asistanların ilk şifreleri rastgele oluşturulur; geçerli geçici şifreler birbirinden farklıdır.
-Geçici şifre **7 gün** geçerlidir ve ilk girişte yeni dört haneli şifre belirlemek zorunludur.
+Geçici şifrenin **süre sınırı yoktur**; kişi değiştirene veya yönetici yeniden sıfırlayana kadar
+geçerlidir. İlk girişte yeni dört haneli şifre belirlemek zorunludur.
 Şifre değiştirilmeden liste, rehber düzenleme veya yönetim işlemleri açılamaz. Normal kişisel
 oturum **30 gün** sürer. **Şifreler → Asistan Şifresi Sıfırla**, yeni geçici şifre üretir ve
 kişinin açık oturumlarını iptal eder. Geçici şifre yalnız oluşturma/sıfırlama sonucunda
@@ -160,7 +161,7 @@ verilerini silmek bu sınırları sıfırlamaz. Hesabın arşivlenmesi veya şif
 Veritabanı ve Edge Function güncellemeleri web istemcisinden önce dağıtılır:
 
 1. `016_personal_accounts.sql` → `017_library_revisions.sql` → `018_duty_swaps.sql` →
-   `019_temporary_pin_lookup.sql` → `020_daily_eligibility.sql` sırasıyla uygulanır. 019 öncesinde oluşturulmuş geçici PIN'ler
+   `019_temporary_pin_lookup.sql` → `020_daily_eligibility.sql` → `021_nonexpiring_temporary_pins.sql` sırasıyla uygulanır. 019 öncesinde oluşturulmuş geçici PIN'ler
    varsa, veritabanı sahibi özel başlangıç dosyasındaki değerleri mevcut bcrypt hash'leriyle
    doğrulayıp yalnız `temporary_pin_fingerprint` alanını geriye doldurur; PIN'ler değiştirilmez.
    Tamamlanana kadar eski kayıtlar için güvenli bcrypt karşılaştırması kullanılır ancak çok
@@ -176,7 +177,8 @@ Veritabanı ve Edge Function güncellemeleri web istemcisinden önce dağıtıl�
 
 Eski `library-contributions` giriş akışı 017 ile kapatılır; ayrı rehber şifresi oluşturulmaz.
 SQL regresyonları `tests/personal-accounts-db.sql`, `tests/library-revisions-db.sql`,
-`tests/duty-swaps-db.sql`, `tests/temporary-pin-lookup-db.sql` ve `tests/daily-eligibility-db.sql` dosyalarındadır.
+`tests/duty-swaps-db.sql`, `tests/temporary-pin-lookup-db.sql`, `tests/daily-eligibility-db.sql`
+ve `tests/nonexpiring-temporary-pins-db.sql` dosyalarındadır.
 Sentetik kayıtlarla çalışır ve sonunda `ROLLBACK` yaparlar. İstemcinin kısmi başarısızlıkta
 şifreleri koruması `tests/provisionBatches.test.mjs` ile sınanır.
 
@@ -261,7 +263,7 @@ Kaynak bağlantıları mevcut içerik rehberlerini yönlendirme rehberine dönü
 
 1 MB sınırı hem seçilen özgün dosyada hem dönüştürülen/yüklenen dosyada uygulanır; sunucu ve özel
 Storage bucket da 1.048.576 bayt üzerini reddeder. Önceden yüklenmiş dosyalar silinmez.
-014 tarihsel dosya sınırı geçişidir; güncel dağıtım için 016–020 ve `library-assets`
+014 tarihsel dosya sınırı geçişidir; güncel dağıtım için 016–021 ve `library-assets`
 Edge Function sırası yukarıdaki **Güncel dağıtım sırası** bölümünde açıklanmıştır.
 `tests/libraryLinks.test.mjs` URL ve boyut sınırlarını; `tests/library-links-db.sql` onayı ve
 sunucu sınırlarını geri alınan işlemlerle doğrular.
