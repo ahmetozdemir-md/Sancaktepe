@@ -51,8 +51,9 @@ node --test tests/bulkImport.test.mjs tests/workLocationMatching.test.mjs
 
 ## Supabase
 
-Online kayıt için `supabase/001_portal_state.sql` dosyasını Supabase SQL Editor'de çalıştır.
-Otomatik/manüel yedek geçmişi için `supabase/002_portal_state_history.sql` dosyasının da çalışmış olması gerekir.
+Yeni kurulumda `supabase/001_portal_state.sql` ile başlayan numaralı SQL geçişlerini sırayla uygula.
+Otomatik/manüel yedek geçmişi `002_portal_state_history.sql` ile kurulur. Güncel kişisel giriş,
+yetki ve onay akışı için aşağıdaki **Güncel dağıtım sırası** bölümündeki 016–019 geçişleri de gereklidir.
 
 ## Rehberler
 
@@ -82,17 +83,17 @@ birlikte taşınır/çoğaltılır; sütun silme sırasında eşleşmeleri korun
 
 Biçimler mevcut JSON içinde isteğe bağlı, izin verilen düğümlerle sınırlı belgeler olarak
 saklanır; HTML çalıştırılmaz. Eski düz metinler değişmeden okunur. Biçimli belgenin metni
-kaydedilmiş düz metinle uyuşmuyorsa düz metin gösterilir. Ağır yazı editörü yalnız admin
+kaydedilmiş düz metinle uyuşmuyorsa düz metin gösterilir. Ağır yazı editörü yalnız yetkili kullanıcı
 bir rehberi düzenlemeye başladığında yüklenir.
 
 Güvenli admin kurulumundan sonra `supabase/009_portal_library.sql` uygulanır. İçerikler
 `portal_library_items` tablosunda, dosyalar özel `portal-library` deposunda saklanır;
 çalışma listesi ve onun yedeklerinden bağımsızdır. Alt konu başlıkları ve tablo biçimleri
-mevcut `blocks` JSON alanında saklanır; ek veritabanı geçişi gerektirmez. Dosya yolları
-erişim politikalarıyla uyumlu olarak üst seviyede kalır. Mevcut yetkili Supabase admin oturumu
-kullanılır. Yerel admin girişinde Supabase oturumu yoksa bu sekme yetkili hesapla giriş ister.
-Taslaklar/arşivler yalnız admine açıktır; okuyucular yayınlanmış içeriklerin dosyaları için
-bir saatlik imzalı bağlantı alır. Yayından kaldırınca yeni bağlantı üretilemez; daha önce
+mevcut `blocks` JSON alanında saklanır. Güncel 017 geçişinden sonra yazma ve dosya erişimi
+kişisel yetkilerle veya yetkili Supabase admin oturumuyla denetlenir. Yeni dosyalar rehber
+kimliğinin altında saklanır; eski dosya yolları okunmaya devam eder. Okuyucular yalnız
+yayınlanmış içeriklere erişir. Yeni dosyalar için imzalı bağlantı süresi 10 dakikadır;
+eski dosya yolundaki bağlantılar bir saate kadar geçerli olabilir. Yayından kaldırınca yeni bağlantı üretilemez; daha önce
 üretilen bağlantılar süreleri dolana kadar geçerli olabilir. Eski dosyalar geri alma ve
 eşzamanlı düzenlemelerde veri kaybını önlemek için otomatik silinmez.
 
@@ -113,7 +114,9 @@ Bunun için sırasıyla:
 4. Local ve Vercel ortam değişkenlerine `VITE_REQUIRE_SUPABASE_ADMIN_AUTH=true` ekle.
 5. Redeploy sonrası admin girişi yerel admin şifresine ek olarak Supabase admin e-posta/şifresi ister.
 
-Bu modda asistanlar listeyi okumaya devam eder; veri yazma, yedek alma ve yedekten dönme sadece yetkili Supabase admin oturumuyla yapılır.
+Bu temel kurulum, Supabase admin kimliğini doğrular. 016 geçişinden sonra kişisel hesabına
+yetki verilmiş asistanlar da yalnız izin verilen alanları yönetir; tüm yetkililer admin
+işlemlerini yapabilir. Yetki sınırları tarayıcıda ve sunucuda ayrı ayrı kontrol edilir.
 
 ## Asistan düzenleme
 
@@ -123,21 +126,59 @@ korunur. Seçili kıdem numarası boş gruplar olsa bile yeniden numaralandırı
 asistanların kıdemleri değişmez. Aynı penceredeki **Asistanı sil** seçeneği, karttaki çarpı
 ve Toplu Veri Girişi ile aynı isimli silme onayını açar. Vazgeçmek kayıtları değiştirmez.
 
-## Asistan Giriş Şifresi
+## Kişisel asistan girişi ve yetkiler
 
-Ortak asistan şifresi ve hatırlanan cihaz doğrulaması için güvenli admin modu kurulduktan sonra
-`supabase/005_assistant_access_password.sql` dosyasını Supabase SQL Editor'de çalıştır.
-Mevcut kurulumlarda cihaz doğrulamasını şifre değişene kadar hatırlamak için ardından
-`supabase/006_assistant_access_until_password_change.sql` dosyasını çalıştır.
+Asistan girişinde isim seçilir ve kişiye ait **4 haneli şifre** girilir. Mevcut ve yeni
+asistanların ilk şifreleri rastgele oluşturulur; geçerli geçici şifreler birbirinden farklıdır.
+Geçici şifre **7 gün** geçerlidir ve ilk girişte yeni dört haneli şifre belirlemek zorunludur.
+Şifre değiştirilmeden liste, rehber düzenleme veya yönetim işlemleri açılamaz. Normal kişisel
+oturum **30 gün** sürer. **Şifreler → Asistan Şifresi Sıfırla**, yeni geçici şifre üretir ve
+kişinin açık oturumlarını iptal eder. Geçici şifre yalnız oluşturma/sıfırlama sonucunda
+gösterilir ve dosya olarak indirilebilir; veritabanında PIN ve oturum anahtarlarının hash'leri tutulur.
+PIN doğrulaması bcrypt (maliyet 12) kullanır. 019, geçici PIN benzersizliğini yalnız veritabanı
+sahibinin erişebildiği sunucu anahtarlı HMAC eşlemesiyle hızlandırır; kalıcı PIN'e geçildiğinde
+bu eşleme silinir. Toplu hesap oluşturma üçer kişilik isteklerle devam eder. Sonraki istek
+başarısız olursa önceden alınan geçici şifreler korunur ve eksik hesaplar yeniden tamamlanabilir.
 
-- İlk ortak şifre `sancaktepe` olarak yalnız kurulum sırasında bcrypt hash biçiminde oluşturulur.
-- Gerçek şifre tarayıcıda veya veritabanında düz metin olarak saklanmaz.
-- Admin panelindeki **Şifre** modülü yalnız `portal_admins` tablosunda yetkili Supabase kullanıcısıyla çalışır.
-- Doğru şifreden sonra tarayıcıda rastgele bir cihaz erişim kodu, Supabase'de ise yalnız bu kodun hash'i tutulur.
-- Cihaz erişim kodu bir sonraki ortak şifre değişikliğine kadar geçerlidir.
-- Şifre değişince daha önce hatırlanan bütün cihaz oturumları geçersiz olur.
-- Tarayıcı/site verileri silinirse cihaz erişim kodu da silinir ve ortak şifre bir kez daha istenir.
-- Aynı cihazdan art arda 5 yanlış deneme, asistan girişini 1 saat bloke eder.
+**Yetkilendirme** ekranında birden fazla asistana bağımsız yetkiler verilebilir:
+
+- **Rehberler:** Tüm rehberlerde ekleme/düzeltme/kaldırma önerisi gönderir; yayın için yönetici onayı gerekir.
+- **Günlük liste:** İlgili günlük planlama alanının tamamını doğrudan yönetir.
+- **Nöbet listesi:** Tüm asistanların nöbetlerini ve çevrimiçi nöbet planlayıcıyı doğrudan yönetir;
+  nöbet değişikliği taleplerini onaylama yetkisi vermez.
+- **Tüm yetkiler:** Admin işlemlerini, yetkilendirmeyi, şifre sıfırlamayı ve taleplerin onayını yapar.
+
+Ortak giriş yalnız uzmanların okuma erişimi içindir; asistan kimliği veya yönetim yetkisi sağlamaz.
+`005_assistant_access_password.sql` ve `006_assistant_access_until_password_change.sql`
+tarihsel kurulum adımlarıdır. 016 eski ortak oturumları iptal eder ve asistanları kişisel girişe geçirir.
+Giriş denemeleri hesap, IP ve toplam istek düzeyinde sunucuda sınırlandırılır; tarayıcı
+verilerini silmek bu sınırları sıfırlamaz. Hesabın arşivlenmesi veya şifre sıfırlama mevcut erişimi keser.
+
+## Güncel dağıtım sırası
+
+Ön koşul: 001–015 geçişleri ve güvenli Supabase admin kurulumu tamamlanmış olmalıdır.
+Veritabanı ve Edge Function güncellemeleri web istemcisinden önce dağıtılır:
+
+1. `016_personal_accounts.sql` → `017_library_revisions.sql` → `018_duty_swaps.sql` →
+   `019_temporary_pin_lookup.sql` sırasıyla uygulanır. 019 öncesinde oluşturulmuş geçici PIN'ler
+   varsa, veritabanı sahibi özel başlangıç dosyasındaki değerleri mevcut bcrypt hash'leriyle
+   doğrulayıp yalnız `temporary_pin_fingerprint` alanını geriye doldurur; PIN'ler değiştirilmez.
+   Tamamlanana kadar eski kayıtlar için güvenli bcrypt karşılaştırması kullanılır ancak çok
+   sayıda eski geçici hesap API zaman aşımına neden olabilir. Başlangıç dosyası ve anahtar
+   kaynak koduna, istemciye veya loglara konmaz.
+2. `personal-access` ve `library-assets` Edge Function'ları, `supabase/config.toml` içindeki
+   `verify_jwt=false` ayarıyla dağıtılır. Bu işlevler kişisel oturumu veya admin yetkisini kendileri doğrular.
+3. İzin verilen uygulama adresleri `PERSONAL_ACCESS_ORIGINS` ve `LIBRARY_CONTRIBUTION_ORIGINS`
+   ile yapılandırılır. Supabase service key yalnız Edge ortamında kalır; `VITE_` değişkenlerine konmaz.
+4. Web istemcisi dağıtılır. Admin **Yetkilendirme → Eksik hesapları tamamla** ile ilk kişisel
+   hesapları oluşturur, verilen şifre dosyasını indirir ve kişilere iletir. Mevcut kişisel şifreler değişmez;
+   sonradan eklenen asistanlar için hesap ve geçici şifre otomatik hazırlanır.
+
+Eski `library-contributions` giriş akışı 017 ile kapatılır; ayrı rehber şifresi oluşturulmaz.
+SQL regresyonları `tests/personal-accounts-db.sql`, `tests/library-revisions-db.sql`,
+`tests/duty-swaps-db.sql` ve `tests/temporary-pin-lookup-db.sql` dosyalarındadır.
+Sentetik kayıtlarla çalışır ve sonunda `ROLLBACK` yaparlar. İstemcinin kısmi başarısızlıkta
+şifreleri koruması `tests/provisionBatches.test.mjs` ile sınanır.
 
 ## Veri Güvenliği Notu
 
@@ -146,9 +187,9 @@ Güvenli admin modu açılmadan önceki anon-key yapılandırması pratik protot
 
 ## Çevrimiçi nöbet planlayıcı
 
-Admin, başlıktaki **Nöbet listesi yap** düğmesinden veya `/?module=nobet` bağlantısından tam planlayıcıyı açar. `supabase/008_duty_planner.sql`, güvenli admin kurulumu ve önceki portal yedek tablosundan sonra uygulanır. Mevcut yerel JSON yedeği ilk kurulumda `duty_planner_state` içine bir kez aktarılır; boş veya örnek veriyle otomatik değiştirilmez.
+Admin, tüm yetkili veya nöbet listesi yetkili asistan, **Nöbet listesi yap** düğmesinden veya `/?module=nobet` bağlantısından tam planlayıcıyı açar. `supabase/008_duty_planner.sql`, güvenli admin kurulumu ve önceki portal yedek tablosundan sonra uygulanır. Mevcut yerel JSON yedeği ilk kurulumda `duty_planner_state` içine bir kez aktarılır; boş veya örnek veriyle otomatik değiştirilmez.
 
-Taslaklar ve otomatik yedekler yalnız yetkili admin tarafından okunabilir. Taslak kaydetmek asistanların gördüğü listeyi değiştirmez. **Yayınla**, kaydedilmiş seçili ayı önizleme ve onaydan sonra tek veritabanı işlemiyle portalın nöbet listesine aktarır. Diğer aylar, uzman listeleri, izinler ve kullanıcı eşleşmeleri korunur; yeni nöbetin ertesi günündeki normal çalışma ataması önizlemede gösterilerek kaldırılır. İsim eşleşmesi, ardışık nöbetler ve iki kaydın sürümü yeniden doğrulanır. Çakışma durumunda işlem durur.
+Taslaklar ve otomatik yedekler yalnız nöbet yönetimi yetkisi olanlarca okunabilir. Taslak kaydetmek asistanların gördüğü listeyi değiştirmez. **Yayınla**, kaydedilmiş seçili ayı önizleme ve onaydan sonra tek veritabanı işlemiyle portalın nöbet listesine aktarır. Diğer aylar, uzman listeleri, izinler ve kullanıcı eşleşmeleri korunur; yeni nöbetin ertesi günündeki normal çalışma ataması önizlemede gösterilerek kaldırılır. İsim eşleşmesi, ardışık nöbetler ve iki kaydın sürümü yeniden doğrulanır. Çakışma durumunda işlem durur.
 
 Yerel programın eski kopyası bağımsız kalır; çevrimiçi çalışmaya geçtikten sonra güncel taslak için portal kullanılmalıdır. Tam JSON yedeği planlayıcının **Veri ve yedek** bölümünden indirilebilir.
 
@@ -158,41 +199,50 @@ Aylık rotasyonların kaynağı yalnız `locationOwnersByMonth[ay]` ve `postDuty
 
 Kıdem sırası `groups[].rankHistory` ile değişir; sabit grup kimliği, manuel hedefler ve ▲■●/Ç işaretleri başka gruba taşınmaz. Tutarsız kişi/grup sıraları tahmin edilmeden uyarılır. Gerçek rotasyon veya katılım değişikliği, etkilediği tamamlanmış ayı yeniden taslağa çevirir. JSON nesnelerinin anahtar sırası değişiklik sayılmaz; kaynak güncellemesinden doğan sürümler yalnız kendi başarılı CAS kayıt zinciri üzerinden izlenir, gerçek başka bir kullanıcı kaydı varsa çakışma koruması devam eder.
 
-`010_secure_portal_reads.sql`, yayınlanan listelerin doğrudan anonim okunmasını kapatır. `read_portal_state` / `read_portal_revision` RPC'leri mevcut Supabase admin oturumu veya geçerli, iptal edilmemiş asistan cihaz anahtarı ister. Yeni istemci yüklenmeden önce RPC tanımları eklenir; tablo okuma yetkisi istemci yayınından sonra kapatılır. Açık listeler odak/30 saniye yenilemesiyle güncellenir; taslak düzenlemeler ve yeniden giriş sırasındaki kaydedilmemiş admin değişiklikleri korunur.
+`010_secure_portal_reads.sql`, yayınlanan listelerin doğrudan anonim okunmasını kapatır. Güncel `read_portal_state` / `read_portal_revision` RPC'leri Supabase admin oturumu, şifresi değiştirilmiş kişisel oturum veya geçerli uzman okuma oturumu ister. Açık listeler odak/30 saniye yenilemesiyle güncellenir; taslak düzenlemeler ve yeniden giriş sırasındaki kaydedilmemiş yönetim değişiklikleri korunur.
 
 `011_shared_assistant_identity.sql`, eski istemci kayıtlarında ortak kimliğin kaybolmasını önler. `012_duty_publication_recovery.sql`, yayın nedeniyle kaldırılan çalışma atamalarını özel kayıtla izler. Sonraki yayında nöbet kaldırılmışsa, hâlâ güvenli olan eski yerler varsayılan olarak seçilmemiş öneriler halinde sunulur. Sonradan elle düzenlenen gün, izin, oda geçerliliği veya yeni nöbet çakışması varsa geri dönüş önerilmez. İzleme başlamadan önce kaldırılmış atamalar tahmin edilmez.
 
 Doğrulama: `npm run build`, `npm run lint`, `node --test tests/*.test.*`. `tests/duty-planner-db.sql`, kurulu veritabanında sentetik verilerle gerçek RLS/RPC kontrollerini bir işlem içinde çalıştırır ve sonunda her değişikliği `ROLLBACK` ile geri alır.
 
-### Asistanlardan rehber katkısı ve admin onayı
+### Rehber değişiklikleri ve onay
 
-`013_library_contributions.sql`, rehber gönderilerini yayınlanmamış `pending` kayıtlar olarak tutar.
-Mevcut rehberler `approved` olarak korunur. Asistanın geçerli cihaz oturumu ve ayrı rehber şifresi gerekir;
-bu giriş hiçbir tabloya veya dosya deposuna doğrudan yazma yetkisi vermez. Admin **Rehberler → Onay bekleyenler**
-üzerinden içeriği düzenler, onaylayarak yayınlar veya reddedip arşivler. Gönderici adı paylaşılan girişten geldiği için
-tekil kişi kimliği doğrulaması değildir; inceleme ekranında “İletilen ad” olarak gösterilir.
+Rehber yetkili asistan, kendi kişisel oturumundan **Rehber Yönetimi** bölümünü açar.
+Yeni içerik, mevcut rehberde değişiklik veya kaldırma isteği ayrı bir inceleme kaydı olarak
+saklanır; mevcut yayın yönetici onayına kadar değişmez. Admin veya tüm yetkili kullanıcı,
+**Rehberler → Onay bekleyenler** bölümünde önceki ve önerilen içeriği karşılaştırır,
+düzenleyerek onaylar veya açıklama ile reddeder. Admin/tüm yetkilinin kendi içerik kaydı
+doğrudan uygulanır. Başka bir kayıttan sonra eski sürümü onaylamak engellenir.
 
-Kurulum sırası: SQL geçişini uygula, `library-contributions` Edge Function'ı `verify_jwt=false` ile dağıt,
-adminin **Şifreler → Rehber Gönderme Şifresi** bölümünden ilk şifreyi belirle, sonra istemciyi dağıt.
-Fonksiyon kendi rastgele oturum anahtarını doğrular; Supabase service key yalnız sunucudadır.
-İlk şifre kaynak koduna konmaz. Hash dışarıdan hazırlanacaksa pgcrypto ile uyumlu bcrypt `$2a$` biçimi gerekir;
-tercih edilen yöntem `change_library_contributor_password` RPC'sinin hash'i sunucuda üretmesidir.
-`LIBRARY_CONTRIBUTION_ORIGINS` varsayılan olarak üretim origin'ini içerir; ek origin gerekiyorsa açıkça yapılandırılır.
+`013_library_contributions.sql` önceki ortak rehber şifresi akışının tarihsel geçişidir.
+`017_library_revisions.sql` bu girişi kapatır, eski bekleyen gönderileri inceleme kuyruğuna
+aktarır ve değişiklikleri doğrulanmış kişi kimliğiyle kaydeder. Ayrı rehber giriş düğmesi veya
+rehber katkı şifresi artık kullanılmaz.
 
-- Rehber oturumu 8 saattir; rehber şifresi veya asistan giriş şifresi değişince geçersiz olur.
-- Cihaz anahtarı başına 3 gönderim/saat, 10/gün; ek IP, toplam istek, toplam dosya ve kuyruk sınırları vardır.
-  Saat/gün pencereleri ilk kullanımdan itibaren ilerler; yarım kalan gönderim başlatmaları da kotaya dahildir.
-- Şifre doğrulama cihaz başına 5 deneme/15 dakika; ek IP ve toplam deneme sınırları uygulanır.
-- Metin/tablo içeriği izin verilen JSON alanlarına indirgenir. HTML, betik veya ham SVG kabul edilmez.
-- Katılımcı PDF'leri tarayıcıda sayfa görsellerine dönüşür. Görseller sunucuda boyut ve PNG yapısı denetiminden
-  geçip yalnız piksel verisinden tekrar üretilir; metadata ve ek dosya yükleri saklanmaz. Bu bir antivirüs taraması değildir.
-- Gönderi başına 20 içerik bloğu, 8 görsel, dosya başına 1 MB ve toplam 8 MB sınırı vardır.
-  Henüz gönderilmemiş, süresi dolmuş dosyalar 24 saat sonra sonraki gönderim başlangıcında temizlenir.
-- Klinik doğruluk adminin incelemesini gerektirir. Onaylanmayan içerik ve dosyalar okuyucuya kapalıdır.
+Metin ve tablolar izin verilen JSON alanlarıyla sınırlandırılır; HTML veya betik çalıştırılmaz.
+Yeni görseller sunucuda çözülüp yalnız piksel verisinden yeniden üretilir; PDF içe aktarımı
+sayfa görsellerine dönüştürülür. Dosya, istek boyutu ve saatlik gönderim/yükleme kotaları
+sunucuda uygulanır. Onaylanmamış içerik ve dosyalar okuyucuya kapalıdır; bu kontroller
+klinik doğruluk incelemesinin veya antivirüs taramasının yerini tutmaz.
 
-`tests/libraryContributions.test.mjs` içerik/dosya doğrulamasını, `tests/library-contributions-db.sql`
-gerçek RLS, kota, parola iptali ve onay akışını denetler. SQL testinin tüm değişiklikleri geri alınır.
+### Nöbet değişikliği ve bildirimler
 
+Asistan **Nöbet Değişikliği** sekmesinde kendi yayımlanmış nöbet tarihini, karşı tarafı ve
+o kişinin nöbet tarihini seçer. Bugün ve sonraki tarihler Türkiye saatine göre sunulur.
+Karşı taraf kabul ettikten sonra talep yönetici onayına geçer. Farklı kıdem ve hastaneler
+arasında değişiklik mümkündür; gönderen bekleyen talebi iptal edebilir, karşı taraf reddedebilir.
+
+Yalnız admin veya tüm yetkili kişi son onayı verir. Önizleme iki nöbeti, günlük çalışma
+planındaki nöbet ertesi görev kaldırmalarını ve uyarıları gösterir. Açık onaydan sonra
+`portal_state` içindeki nöbet listesi ile `duty_planner_state` aynı veritabanı işleminde güncellenir.
+Ardışık/çift nöbet, değişmiş görev veya eski önizleme sürümü uygulanmaz; aynı görevleri
+kullanan diğer bekleyen talepler çakışmış olarak işaretlenir. Normal oda görevleri dışındaki
+izin ve diğer kayıtlar korunur; eski nöbet ertesi nedeniyle boşalan güne otomatik oda atanmaz.
+Yedek ve işlem geçmişi tutulur.
+
+Sağ üstteki **Bildirimler**, asistana gelen kabul isteğini; admin/tüm yetkiliye bekleyen
+nöbet ve rehber onaylarını gösterir. Girişte işlem bekleyenler açılır; bildirime tıklamak
+ilgili talebe götürür. Kabul, onay, ret ve iptal durumları talep listesinde izlenir.
 
 ### Bağlantı rehberleri ve 1 MB dosya sınırı
 
@@ -204,7 +254,8 @@ Kaynak bağlantıları mevcut içerik rehberlerini yönlendirme rehberine dönü
 
 1 MB sınırı hem seçilen özgün dosyada hem dönüştürülen/yüklenen dosyada uygulanır; sunucu ve özel
 Storage bucket da 1.048.576 bayt üzerini reddeder. Önceden yüklenmiş dosyalar silinmez.
-Dağıtım sırası SQL geçişi → `library-contributions` Edge Function → web istemcisidir.
+014 tarihsel dosya sınırı geçişidir; güncel dağıtım için 016–019 ve `library-assets`
+Edge Function sırası yukarıdaki **Güncel dağıtım sırası** bölümünde açıklanmıştır.
 `tests/libraryLinks.test.mjs` URL ve boyut sınırlarını; `tests/library-links-db.sql` onayı ve
 sunucu sınırlarını geri alınan işlemlerle doğrular.
 

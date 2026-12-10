@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { MAX_BLOCKS, MAX_CONTRIBUTION_BLOCKS, flattenLibrarySections, librarySections, validateLibraryEntry, type LibraryBlock, type LibraryEntry, type LibrarySection } from './model'
+import { MAX_BLOCKS, flattenLibrarySections, librarySections, validateLibraryEntry, type LibraryBlock, type LibraryEntry, type LibrarySection } from './model'
 import { validateAsset } from './assetValidation'
 import LibraryContent from './LibraryContent'
 import LibraryTableEditor from './LibraryTableEditor'
@@ -11,11 +11,12 @@ interface Props {
   onClose: () => void
   busy: boolean
   contributionMode?: boolean
+  reviewMode?: boolean
 }
 const blockLabels = { text: 'Metin', table: 'Tablo', image: 'Görsel', pdf: 'PDF dosyası' }
 
-export default function LibraryEditor({ initial, onSave, onClose, busy, contributionMode = false }: Props) {
-  const blockLimit = contributionMode ? MAX_CONTRIBUTION_BLOCKS : MAX_BLOCKS
+export default function LibraryEditor({ initial, onSave, onClose, busy, contributionMode = false, reviewMode = false }: Props) {
+  const blockLimit = MAX_BLOCKS
   const [draft, setDraft] = useState<LibraryEntry>(() => structuredClone(initial))
   const [files, setFiles] = useState<Map<string, File>>(new Map())
   const [issues, setIssues] = useState<string[]>([])
@@ -62,9 +63,8 @@ export default function LibraryEditor({ initial, onSave, onClose, busy, contribu
     if (draft.blocks.length + selected.length > blockLimit) { setIssues([`En fazla ${blockLimit} içerik bölümü ekleyebilirsin. Gerekirse ayrı bir rehber oluştur.`]); return }
     setReadingFile(true)
     try {
-      const processed = contributionMode ? await (await import('./contributionFiles')).prepareContributionFiles(selected) : selected
+      const processed = await (await import('./contributionFiles')).prepareContributionFiles(selected)
       if (draft.blocks.length + processed.length > blockLimit) throw new Error(`En fazla ${blockLimit} içerik bölümü eklenebilir.`)
-      if (contributionMode && draft.blocks.filter(block => block.type === 'image').length + processed.length > 8) throw new Error('Bir gönderide en fazla 8 görsel / PDF sayfası olabilir.')
       await Promise.all(processed.map(validateAsset))
       const additions = processed.map((file) => ({ id: crypto.randomUUID(), file }))
       setFiles((previous) => new Map([...previous, ...additions.map(({ id, file }) => [id, file] as const)]))
@@ -81,7 +81,7 @@ export default function LibraryEditor({ initial, onSave, onClose, busy, contribu
     try { await onSave(next, isLink ? new Map() : files) } catch (failure) { setIssues([failure instanceof Error ? failure.message : 'Kayıt tamamlanamadı.']) }
   }
   return <section className="card library-editor" aria-labelledby="library-editor-title">
-    <div className="library-section-heading"><div><p className="eyebrow">{contributionMode ? 'REHBER KATKISI' : 'REHBER YÖNETİMİ'}</p><h2 id="library-editor-title">{contributionMode ? 'Rehber gönder' : initial.reviewStatus === 'pending' ? 'Gönderiyi incele' : initial.updatedAt ? 'Rehberi düzenle' : 'Yeni rehber'}</h2><p>{contributionMode ? 'İçeriğini hazırla ve incelemeye gönder. Admin onayından sonra yayınlanır.' : 'Başlığını belirle, içeriğini ekle. İstersen alt konulara ayır.'}</p></div><button type="button" className="ghost-button" disabled={busy || readingFile} onClick={() => { if (!dirty || window.confirm('Kaydedilmemiş değişiklikler var. Düzenlemeden çıkılsın mı?')) onClose() }}>Vazgeç</button></div>
+    <div className="library-section-heading"><div><p className="eyebrow">{contributionMode ? 'REHBER DÜZENLEME' : 'REHBER YÖNETİMİ'}</p><h2 id="library-editor-title">{reviewMode ? 'Değişikliği incele ve düzenle' : contributionMode ? 'Rehber değişikliği hazırla' : initial.reviewStatus === 'pending' ? 'Gönderiyi incele' : initial.updatedAt ? 'Rehberi düzenle' : 'Yeni rehber'}</h2><p>{contributionMode ? 'İçeriğini hazırla ve incelemeye gönder. Admin onayından sonra yayınlanır.' : 'Başlığını belirle, içeriğini ekle. İstersen alt konulara ayır.'}</p></div><button type="button" className="ghost-button" disabled={busy || readingFile} onClick={() => { if (!dirty || window.confirm('Kaydedilmemiş değişiklikler var. Düzenlemeden çıkılsın mı?')) onClose() }}>Vazgeç</button></div>
     {!contributionMode && initial.reviewStatus === 'pending' ? <p className="library-review-note">Onay bekliyor · İletilen ad: {initial.submittedBy || 'Katılımcı'}{initial.submittedAt ? ` · ${new Date(initial.submittedAt).toLocaleDateString('tr-TR')}` : ''}. İçeriği düzenleyip onaylayarak yayınlayabilirsin.</p> : null}
     <fieldset disabled={busy || readingFile} className="library-editor-fields">
       <div className="library-editor-meta">
@@ -102,7 +102,7 @@ export default function LibraryEditor({ initial, onSave, onClose, busy, contribu
           </section>)}</div>
           {!section.blocks.length ? <div className="library-editor-empty">{section.id ? 'Bu alt konuya metin, tablo veya dosya ekle.' : 'Metin, tablo veya dosya ekleyerek başla; ya da bir alt konu oluştur.'}</div> : null}
           <div className="library-add-blocks"><button type="button" className="secondary" disabled={draft.blocks.length >= blockLimit} onClick={() => addBlocks([{ id: crypto.randomUUID(), type: 'text', text: '' }])}>+ Metin</button><button type="button" className="secondary" disabled={draft.blocks.length >= blockLimit} onClick={() => addBlocks([{ id: crypto.randomUUID(), type: 'table', caption: '', headers: ['', ''], rows: [['', '']] }])}>+ Tablo</button><button type="button" className="secondary" disabled={draft.blocks.length >= blockLimit} onClick={() => { uploadSection.current = section.id; fileInput.current?.click() }}>+ Görsel / PDF</button><input ref={fileInput} type="file" multiple accept="image/png,image/jpeg,image/webp,application/pdf" className="library-file-input" aria-label="Görsel veya PDF seç" onChange={(event) => void addFiles(Array.from(event.target.files ?? []))} /></div>
-          <p className="hint-text">{contributionMode ? 'PNG, JPG, WebP veya PDF · Dosya başına en fazla 1 MB. PDF sayfaları görsele dönüştürülür. Gönderide en fazla 8 görsel / sayfa ve dönüşüm sonrası toplam 8 MB kullanılabilir.' : 'PNG, JPG, WebP veya PDF · Dosya başına en fazla 1 MB.'}</p>
+          <p className="hint-text">PNG, JPG, WebP veya PDF · Dosya başına en fazla 1 MB. PDF sayfaları güvenli görsellere dönüştürülür; bir seçimde en fazla 8 görsel / sayfa eklenebilir.</p>
           {draft.blocks.length >= blockLimit ? <p className="notice warning">Bu rehberdeki bölüm sınırına ulaştın. Yeni içerikler için ayrı bir rehber oluşturabilirsin.</p> : null}
         </div>
       </div>}
@@ -110,6 +110,6 @@ export default function LibraryEditor({ initial, onSave, onClose, busy, contribu
       </>}
     </fieldset>
     {issues.length ? <div className="notice warning" role="alert"><ul>{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul></div> : null}
-    <div className="library-editor-footer"><p role="status">{busy ? 'Dosyalar ve içerik kaydediliyor…' : readingFile ? 'Dosyalar hazırlanıyor…' : contributionMode ? 'Gönderiler otomatik yayınlanmaz; admin tarafından incelenir.' : dirty ? 'Kaydedilmemiş değişiklikler var.' : initial.reviewStatus === 'pending' ? 'İncelemeyi kaydetmek yayınlamaz. Kullanıcılara açmak için “Onayla ve yayınla” düğmesini kullan.' : initial.published ? 'Yayınladığın değişiklikler kullanıcı görünümüne yansır.' : 'Taslaklar kullanıcılara görünmez. Hazır olduğunda yayınlayabilirsin.'}</p><div>{contributionMode ? <button type="button" disabled={busy || readingFile} onClick={() => void save(false)}>İncelemeye gönder</button> : <><button type="button" className="ghost-button" disabled={busy || readingFile} onClick={() => void save(false)}>{initial.published ? 'Yayından Kaldır ve Kaydet' : initial.reviewStatus === 'pending' ? 'İncelemeyi kaydet' : 'Taslak Kaydet'}</button><button type="button" disabled={busy || readingFile} onClick={() => void save(true)}>{initial.reviewStatus === 'pending' ? 'Onayla ve yayınla' : initial.published ? 'Değişiklikleri Yayınla' : 'Yayınla'}</button></>}</div></div>
+    <div className="library-editor-footer"><p role="status">{busy ? 'Dosyalar ve içerik kaydediliyor…' : readingFile ? 'Dosyalar hazırlanıyor…' : contributionMode ? 'Gönderiler otomatik yayınlanmaz; admin tarafından incelenir.' : dirty ? 'Kaydedilmemiş değişiklikler var.' : initial.reviewStatus === 'pending' ? 'İncelemeyi kaydetmek yayınlamaz. Kullanıcılara açmak için “Onayla ve yayınla” düğmesini kullan.' : initial.published ? 'Yayınladığın değişiklikler kullanıcı görünümüne yansır.' : 'Taslaklar kullanıcılara görünmez. Hazır olduğunda yayınlayabilirsin.'}</p><div>{contributionMode ? <button type="button" disabled={busy || readingFile} onClick={() => void save(false)}>Onaya gönder</button> : reviewMode ? <button type="button" disabled={busy || readingFile} onClick={() => void save(true)}>Düzenlemeyi onayla ve yayınla</button> : <><button type="button" className="ghost-button" disabled={busy || readingFile} onClick={() => void save(false)}>{initial.published ? 'Yayından Kaldır ve Kaydet' : initial.reviewStatus === 'pending' ? 'İncelemeyi kaydet' : 'Taslak Kaydet'}</button><button type="button" disabled={busy || readingFile} onClick={() => void save(true)}>{initial.reviewStatus === 'pending' ? 'Onayla ve yayınla' : initial.published ? 'Değişiklikleri Yayınla' : 'Yayınla'}</button></>}</div></div>
   </section>
 }

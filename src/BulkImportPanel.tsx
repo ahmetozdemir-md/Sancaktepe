@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { PlannerState } from './plannerTypes'
-import { IMPORT_LABELS, prepareBulkImport, type ImportPreview, type ImportRules } from './bulkImport'
+import { IMPORT_LABELS, prepareBulkImport, type ImportPreview, type ImportRules, type ImportKind } from './bulkImport'
 import instructions from './bulk-import-instructions.txt?raw'
 
 interface Props {
@@ -8,9 +8,10 @@ interface Props {
   rules: ImportRules
   hasDrafts: boolean
   onApply: (text: string, baseState: PlannerState) => Promise<{ ok: boolean; message: string }>
+  allowedKinds?: ImportKind[]
 }
 
-export default function BulkImportPanel({ data, rules, hasDrafts, onApply }: Props) {
+export default function BulkImportPanel({ data, rules, hasDrafts, onApply, allowedKinds }: Props) {
   const [text, setText] = useState('')
   const [preview, setPreview] = useState<{ result: ImportPreview; text: string; baseState: PlannerState } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -19,6 +20,7 @@ export default function BulkImportPanel({ data, rules, hasDrafts, onApply }: Pro
   const saveLock = useRef(false)
   const stale = preview && (preview.text !== text || preview.baseState !== data)
   const result = preview?.result
+  const unauthorizedRows = result?.rows.filter(row => allowedKinds && !allowedKinds.includes(row.kind)) ?? []
   const reference = [
     'KLİNİK ATLAS — GÜNCEL ASİSTAN / ALAN REFERANSI',
     `Alınma tarihi: ${new Date().toLocaleDateString('tr-TR')}`,
@@ -53,7 +55,7 @@ export default function BulkImportPanel({ data, rules, hasDrafts, onApply }: Pro
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   const save = async () => {
-    if (!preview || stale || !result?.nextState || hasDrafts || saveLock.current) return
+    if (!preview || stale || !result?.nextState || hasDrafts || saveLock.current || unauthorizedRows.length) return
     saveLock.current = true
     setBusy(true)
     setMessage('')
@@ -73,9 +75,10 @@ export default function BulkImportPanel({ data, rules, hasDrafts, onApply }: Pro
     <section className="card fade-up bulk-import-panel" aria-labelledby="bulk-import-heading">
       <div className="bulk-import-heading">
         <div><p className="eyebrow">Tek proje · Tek giriş</p><h2 id="bulk-import-heading">Toplu Veri Girişi</h2></div>
-        <span className="bulk-import-badge">5 kayıt türü</span>
+        <span className="bulk-import-badge">{allowedKinds?.length ?? 5} kayıt türü</span>
       </div>
       <p className="subtext">ChatGPT projesinde hazırladığın nöbet, izin, uzman ve rotasyoner listesini buraya yapıştır. Farklı türler ve tarihler aynı metinde olabilir.</p>
+      {allowedKinds ? <p className="hint-text">Bu hesapla aktarabileceğin kayıtlar: {allowedKinds.map(kind => IMPORT_LABELS[kind]).join(', ')}.</p> : null}
       <details className="bulk-import-guide">
         <summary>ChatGPT projesini bir kez hazırla</summary>
         <ol>
@@ -104,6 +107,7 @@ export default function BulkImportPanel({ data, rules, hasDrafts, onApply }: Pro
       {stale ? <p className="notice warning" role="status">Metin veya mevcut kayıtlar değişti. Kaydetmeden önce yeniden önizle.</p> : null}
       {result && !stale ? <div className="bulk-import-preview">
         <h3>Aktarım önizlemesi</h3>
+        {unauthorizedRows.length ? <p className="notice warning" role="alert">Bu metinde yetkin dışındaki kayıt türleri var. Yalnız yetkili olduğun kayıtları bırakarak tekrar önizle.</p> : null}
         <div className="bulk-import-counts">{Object.entries(IMPORT_LABELS).map(([kind, label]) => {
           const count = result.rows.filter((row) => row.kind === kind).length
           return count ? <span key={kind}><strong>{count}</strong> {label}</span> : null
@@ -116,7 +120,7 @@ export default function BulkImportPanel({ data, rules, hasDrafts, onApply }: Pro
         </table></div> : null}
         <p className="hint-text">Asistan nöbeti, uzman çalışma ve rotasyoner kayıtları mevcut listeyle birleşir. İzin / rotasyon, kişinin o günkü atamasını değiştirir. Uzman nöbeti ilgili günün tam listesini değiştirir.</p>
         {result.effects.length ? <div className="bulk-import-effects"><h4>Mevcut kayıtlara etkisi</h4><ul>{result.effects.map((effect) => <li key={effect}>{effect}</li>)}</ul></div> : null}
-        <button type="button" disabled={busy || hasDrafts || !result.nextState} onClick={() => void save()}>{busy ? 'Kaydediliyor…' : `${result.rows.length} Kaydı Onayla ve Kaydet`}</button>
+        <button type="button" disabled={busy || hasDrafts || !result.nextState || unauthorizedRows.length > 0} onClick={() => void save()}>{busy ? 'Kaydediliyor…' : `${result.rows.length} Kaydı Onayla ve Kaydet`}</button>
       </div> : null}
     </section>
   )

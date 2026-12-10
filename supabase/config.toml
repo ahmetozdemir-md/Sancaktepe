@@ -3,3 +3,9 @@ verify_jwt = false
 
 [functions.library-contributions]
 verify_jwt = false
+
+[functions.personal-access]
+verify_jwt = false
+
+[functions.library-assets]
+verify_jwt = false

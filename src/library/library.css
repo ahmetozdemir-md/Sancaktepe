@@ -351,3 +351,30 @@ a.library-index-open { text-decoration: none; border-radius: 8px; }
 a.library-index-open:focus-visible { outline: 2px solid #0d6d5c; outline-offset: 2px; }
 .library-index-link-host { display: block; margin-top: .3rem; color: #457565; font-size: .72rem; overflow-wrap: anywhere; }
 @media(max-width: 420px) { .library-entry-types { grid-template-columns: minmax(0,1fr); } }
+
+/* Personal guide revisions: original publication remains readable during review. */
+.library-review-queue { padding: 22px; margin: 0 0 20px; border: 1px solid #c5dcd3; border-radius: 16px; background: #f5faf7; }
+.library-review-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.library-review-heading h3 { margin: 4px 0 8px; font-size: 1.3rem; }
+.library-review-heading h3 span { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; padding: 3px 8px; margin-left: 6px; border-radius: 20px; font-size: .85rem; background: #dceee4; }
+.library-review-heading p { margin: 0 0 10px; color: #526e64; }
+.library-review-list { padding: 0; margin: 14px 0 0; list-style: none; display: grid; gap: 8px; }
+.library-review-list > li > button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 15px; background: #fff; color: #183b32; border: 1px solid #d4e2db; border-radius: 10px; text-align: left; }
+.library-review-list > li > button.active { border-color: #0d7965; background: #eaf6ef; }
+.library-review-list small { display: block; margin-top: 3px; color: #63776d; font-weight: 400; }
+.library-review-list .library-status { white-space: nowrap; }
+.library-status.approved { background: #e4f4e9; color: #225e37; }
+.library-status.rejected, .library-status.cancelled { background: #f3e9e4; color: #84543d; }
+.library-revision-detail { margin-top: 20px; padding-top: 18px; border-top: 1px solid #bfd4c8; scroll-margin-top: 24px; }
+.library-revision-detail h4 { font-size: 1.1rem; margin: 0 0 8px; }
+.library-revision-change { margin: 12px 0; background: #fff; border: 1px solid #d4e2db; border-radius: 10px; overflow: hidden; }
+.library-revision-change summary { padding: 13px 16px; cursor: pointer; font-weight: 650; }
+.library-revision-columns { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); border-top: 1px solid #e0e8e2; }
+.library-revision-columns > div { min-width: 0; padding: 16px; }
+.library-revision-columns > div + div { border-left: 1px solid #d4e2db; background: #f7fbf8; }
+.library-revision-columns h5 { text-transform: uppercase; font-size: .75rem; letter-spacing: .08em; color: #617a6e; margin: 0 0 12px; }
+.library-revision-columns p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.library-review-controls { display: grid; gap: 12px; margin-top: 18px; }
+.library-review-controls label { display: grid; gap: 8px; }
+.library-review-controls > div { display: flex; flex-wrap: wrap; gap: 10px; }
+@media (max-width: 700px) { .library-review-queue { padding: 16px; }.library-review-heading { flex-direction: column; }.library-revision-columns { grid-template-columns: 1fr; }.library-revision-columns > div + div { border-left: 0; border-top: 1px solid #d4e2db; }.library-review-list > li > button { align-items: flex-start; }.library-review-controls > div button { flex: 1 1 100%; } }

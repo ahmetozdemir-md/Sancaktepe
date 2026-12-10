@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { personalAccessFetch } from './access/sessionToken'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseKey =
@@ -21,6 +22,7 @@ export const isSupabaseAdminAuthRequired =
 
 export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseKey, {
+      global: { fetch: personalAccessFetch },
       auth: {
         autoRefreshToken: true,
         persistSession: true,

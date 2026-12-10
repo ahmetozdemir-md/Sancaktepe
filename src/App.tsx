@@ -26,6 +26,13 @@ import type {
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
 import portalMark from './assets/portal-mark.png'
+import { loginDirectory, loginPersonal, logoutPersonal, getPersonalActor, getPersonalToken, setPersonalToken, provisionPersonalAccounts, savePortalState, type PersonalActor } from './access/client'
+import AccountManagement, { CredentialNotice, type TemporaryCredential } from './access/AccountManagement'
+import ChangePin from './access/ChangePin'
+import { scopedSchedulePayload, mergeSavedScheduleView } from './access/scopedSchedulePayload'
+import NotificationHub from './access/NotificationHub'
+import DutySwapPanel from './access/DutySwapPanel'
+import './access/access.css'
 import type { PublishedPortalPayload } from './dutyPlannerCloud'
 import { readPortalState, readPortalRevision, isPortalAccessError, type PortalCloudSnapshot } from './portalCloudAccess'
 import { withPortalReadTimeout } from './portalReadTimeout.js'
@@ -59,7 +66,6 @@ import AssistantMonthlyTableView, {
 
 const LibraryPanel = lazy(() => import('./library/LibraryPanel'))
 const McqPanel = lazy(() => import('./mcq/McqPanel'))
-const ContributorPasswordPanel = lazy(() => import('./library/ContributorPasswordPanel'))
 
 type PanelMode = 'admin' | 'observer'
 type AdminSection =
@@ -73,7 +79,9 @@ type AdminSection =
   | 'backups'
   | 'loginEvents'
   | 'password'
-type ObserverSection = 'myPanel' | 'personWeek' | 'dailyMap' | 'library' | 'mcq'
+  | 'permissions'
+  | 'swaps'
+type ObserverSection = 'myPanel' | 'personWeek' | 'dailyMap' | 'library' | 'mcq' | 'swaps'
 type LoginView = 'choose' | 'admin' | 'assistant-password' | 'assistant'
 type AssistantAccessTarget = 'assistant' | 'specialist'
 type ObserverWeekDetailView = 'specialist' | 'assistant' | 'room' | 'duty'
@@ -82,7 +90,6 @@ type PlannerView = 'rooms' | 'status'
 type AdminCloudAuthStatus = 'disabled' | 'checking' | 'signed-out' | 'signed-in' | 'unauthorized' | 'error'
 
 const SPECIALIST_LOGIN_NAME = 'Uzman'
-const EXCLUDED_ASSISTANT_LOGIN_NAME = 'Ahmet Özdemir'
 
 interface DutyCellEntry {
   label: string
@@ -232,8 +239,6 @@ const ASSISTANT_ACCESS_DEVICE_KEY = 'assistant-access-device-v1'
 const ASSISTANT_ACCESS_TOKEN_KEY = 'assistant-access-token-v1'
 const CLOUD_READ_ONLY_TEXT = 'Bulut salt-okunur modda (yerelden buluta yazma kapalı).'
 const CLOUD_AUTH_LOCKED_TEXT = 'Bulut yazma kilitli: güvenli admin girişi gerekli.'
-const CLOUD_SAFE_GUARD_TEXT =
-  'Bulut verisi okunamadığı için güvenlik gereği yerelden buluta yazma kapatıldı.'
 const CLOUD_CONFLICT_TEXT =
   'Bulutta daha yeni bir kayıt var. Güvenlik için üzerine yazma engellendi; sayfayı yenileyip tekrar dene.'
 const APP_PASSWORD_HASH = '37db5704c214af212d89246fd809bac16bc924bab57601ed34078ff1625e8f43'
@@ -258,7 +263,6 @@ const SPECIALIST_DUTY_SITES: SpecialistDutySite[] = [
   'Feriha G123',
 ]
 const REMOTE_SAVE_DEBOUNCE_MS = 900
-const AUTO_HISTORY_BACKUP_MIN_INTERVAL_MS = 12 * 60 * 60 * 1000
 const PRE_CHANGE_BACKUP_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000
 const DUTY_SITE_ORDER = new Map<DutySite, number>(
   DUTY_SITES.map((site, index) => [site, index]),
@@ -714,12 +718,11 @@ function normalizeAssistantName(rawName: string): string {
 }
 
 function buildAssistantAccounts(assistants: string[]): AssistantAccount[] {
-  const excludedLoginName = EXCLUDED_ASSISTANT_LOGIN_NAME.toLocaleLowerCase('tr')
   const specialistLoginName = SPECIALIST_LOGIN_NAME.toLocaleLowerCase('tr')
   return uniqueSortedNames(assistants)
     .filter((assistantName) => {
       const normalizedName = assistantName.toLocaleLowerCase('tr')
-      return normalizedName !== excludedLoginName && normalizedName !== specialistLoginName
+      return normalizedName !== specialistLoginName
     })
     .map((assistantName) => ({
       assistantName,
@@ -2343,6 +2346,21 @@ function App() {
   const [observerSection, setObserverSection] = useState<ObserverSection>('myPanel')
   const [plannerView, setPlannerView] = useState<PlannerView>('rooms')
   const [session, setSession] = useState<SessionInfo | null>(null)
+  const [personalActor, setPersonalActor] = useState<PersonalActor | null>(null)
+  const [personalRestoring, setPersonalRestoring] = useState(() => Boolean(getPersonalToken()))
+  const [personalDirectory, setPersonalDirectory] = useState<Array<{ id: string; name: string }>>([])
+  const [personalDirectoryError, setPersonalDirectoryError] = useState('')
+  const [personalPin, setPersonalPin] = useState('')
+  const [newCredentials, setNewCredentials] = useState<TemporaryCredential[]>([])
+  const [openedRevisionId, setOpenedRevisionId] = useState<string | undefined>()
+  const [openedSwapId, setOpenedSwapId] = useState<string | null>(null)
+  const personalReady = Boolean(personalActor && !personalActor.must_change_password)
+  const canManageAll = session?.role === 'admin' || Boolean(personalReady && personalActor?.permissions.full)
+  const canManageDaily = canManageAll || Boolean(personalReady && personalActor?.permissions.daily)
+  const canManageDuty = canManageAll || Boolean(personalReady && personalActor?.permissions.duty)
+  const canManageLibrary = canManageAll || Boolean(personalReady && personalActor?.permissions.library)
+  const canManageAny = canManageDaily || canManageDuty || canManageLibrary
+  const canWritePlanning = canManageDaily || canManageDuty
   const [dutyPlannerOpen, setDutyPlannerOpen] = useState(() =>
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('module') === 'nobet',
   )
@@ -2411,11 +2429,11 @@ function App() {
   const [cloudLastSavedAt, setCloudLastSavedAt] = useState<string | null>(null)
   const cloudHydratedRef = useRef(false)
   const cloudPayloadRef = useRef('')
+  const cloudRawPayloadRef = useRef<RemotePortalPayload | null>(null)
   const cloudCanWriteRef = useRef(false)
   const adminCloudWriteUnlockedRef = useRef(!isSupabaseAdminAuthRequired)
   const cloudRevisionRef = useRef<string | null>(null)
   const cloudSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const cloudHistoryBackupLastAtRef = useRef(0)
   const preChangeBackupLastAtRef = useRef<Record<string, number>>({})
   const observerWeeklyScrollerRef = useRef<HTMLDivElement | null>(null)
   const observerDailyWeekScrollerRef = useRef<HTMLDivElement | null>(null)
@@ -2666,7 +2684,51 @@ function App() {
       })),
     [assistantGroupLevels, data.assistantRanks, data.assistants],
   )
-  const assistantAccounts = useMemo(() => buildAssistantAccounts(data.assistants), [data.assistants])
+  useEffect(() => {
+    if (!getPersonalToken()) { setPersonalRestoring(false); return }
+    let active = true
+    void getPersonalActor().then(actor => {
+      if (!active) return
+      if (!actor) { setPersonalToken(''); return }
+      setPersonalActor(actor)
+      setSession({ role: 'assistant', username: actor.id, assistantName: actor.name })
+      setObserverAssistant(actor.name)
+    }).catch(() => {
+      if (active) setNotice({ type: 'warn', text: 'Kayıtlı oturum doğrulanamadı. Bağlantını kontrol edip tekrar giriş yap.' })
+    }).finally(() => { if (active) setPersonalRestoring(false) })
+    return () => { active = false }
+  }, [])
+  useEffect(() => {
+    if (loginView !== 'assistant' || session) return
+    let active = true
+    setPersonalDirectoryError('')
+    void loginDirectory().then(accounts => { if (active) setPersonalDirectory(accounts) }).catch(cause => { if (active) setPersonalDirectoryError(cause instanceof Error ? cause.message : 'Asistan listesi yüklenemedi.') })
+    return () => { active = false }
+  }, [loginView, session, portalRefreshNonce])
+  useEffect(() => {
+    if (!personalActor || !getPersonalToken()) return
+    let active = true
+    const refresh = async () => {
+      try {
+        const actor = await getPersonalActor()
+        if (!active) return
+        if (!actor) {
+          setPersonalToken(''); setPersonalActor(null); setSession(null); setLoginView('assistant')
+          setNotice({ type: 'warn', text: 'Oturumun kapatıldı. Güncel kişisel şifrenle yeniden giriş yap.' })
+        } else setPersonalActor(previous => JSON.stringify(previous) === JSON.stringify(actor) ? previous : actor)
+      } catch { /* A temporary connection error does not discard unsaved work; server checks every write. */ }
+    }
+    const check = () => { void refresh() }
+    const timer = window.setInterval(check, 30000)
+    window.addEventListener('focus', check); window.addEventListener('portal-access-changed', check)
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener('focus', check); window.removeEventListener('portal-access-changed', check) }
+  }, [personalActor])
+  useEffect(() => {
+    if (!personalActor || mode !== 'admin') return
+    const permitted = canManageAll || adminSection === 'library' && canManageLibrary || adminSection === 'planner' && canManageDaily || adminSection === 'duty' && canManageDuty || adminSection === 'bulkImport' && canWritePlanning
+    if (!permitted) setMode('observer')
+  }, [personalActor, mode, adminSection, canManageAll, canManageLibrary, canManageDaily, canManageDuty, canWritePlanning])
+  const assistantAccounts = useMemo(() => buildAssistantAccounts(!session && loginView === 'assistant' ? personalDirectory.map(account => account.name) : data.assistants), [data.assistants, personalDirectory, session, loginView])
   const shuffledAssistantAccounts = useMemo(() => {
     void assistantLoginShuffleSeed
     return shuffledCopy(assistantAccounts)
@@ -2816,7 +2878,7 @@ function App() {
     [data, userBindings],
   )
   const isTableLikeFullscreenOpen =
-    (session?.role === 'admin' && plannerWeeklyExportOpen) ||
+    (canManageDaily && plannerWeeklyExportOpen) ||
     (session?.role === 'assistant' &&
       (assistantMonthlyTableOpen || assistantWeeklyExportOpen || observerDutyListOpen))
   const adminBlockRemainingMs = Math.max(0, adminLoginGuard.blockedUntil - blockClockMs)
@@ -2824,13 +2886,14 @@ function App() {
     0,
     assistantAccessBlockedUntil - blockClockMs,
   )
-  const isSecureCloudWriteUnlocked = !isSupabaseAdminAuthRequired || isAdminCloudAuthVerified
+  const isSecureCloudWriteUnlocked = !isSupabaseAdminAuthRequired || isAdminCloudAuthVerified || personalReady && canManageAny
 
-  const portalAccessMode = isAdminCloudAuthVerified ? 'admin' : assistantAccessRemembered ? 'assistant' : ''
+  const portalAccessMode = personalReady ? 'assistant' : personalActor ? '' : isAdminCloudAuthVerified ? 'admin' : assistantAccessRemembered ? 'assistant' : ''
   const portalViewRef = useRef<PortalRefreshContext>({ accessMode: '', role: '', hydrated: false, revision: null, payload: '', savedPayload: '', editVersion: 0, visible: true, saving: false, dutyPlannerOpen: false, ownersEditMode: false, plannerEditing: false, bulkBusy: false, libraryBusy: false })
   useLayoutEffect(() => {
-    portalViewRef.current = { accessMode: portalAccessMode, role: session?.role ?? '', hydrated: cloudHydratedRef.current, revision: cloudRevisionRef.current, payload: cloudPayload, savedPayload: cloudPayloadRef.current, editVersion: portalEditVersionRef.current, visible: true, saving: isCloudSaving, dutyPlannerOpen, ownersEditMode, plannerEditing: Boolean(assistantEditingId) || Object.values(plannerEditModes).some(Boolean), bulkBusy: bulkImportBusyRef.current, libraryBusy: libraryBusyRef.current }
-  }, [portalAccessMode, session, cloudPayload, isCloudSaving, dutyPlannerOpen, ownersEditMode, plannerEditModes, assistantEditingId])
+    adminCloudWriteUnlockedRef.current = isSecureCloudWriteUnlocked && canWritePlanning
+    portalViewRef.current = { accessMode: portalAccessMode, role: canWritePlanning ? 'admin' : session?.role ?? '', hydrated: cloudHydratedRef.current, revision: cloudRevisionRef.current, payload: cloudPayload, savedPayload: cloudPayloadRef.current, editVersion: portalEditVersionRef.current, visible: true, saving: isCloudSaving, dutyPlannerOpen, ownersEditMode, plannerEditing: Boolean(assistantEditingId) || Object.values(plannerEditModes).some(Boolean), bulkBusy: bulkImportBusyRef.current, libraryBusy: libraryBusyRef.current }
+  }, [portalAccessMode, session, cloudPayload, isCloudSaving, dutyPlannerOpen, ownersEditMode, plannerEditModes, assistantEditingId, canWritePlanning, isSecureCloudWriteUnlocked])
   const portalRefreshContext = useCallback((): PortalRefreshContext => ({
     ...portalViewRef.current, hydrated: cloudHydratedRef.current, revision: cloudRevisionRef.current,
     savedPayload: cloudPayloadRef.current, editVersion: portalEditVersionRef.current,
@@ -2839,6 +2902,7 @@ function App() {
   }), [])
   const applyPortalSnapshot = useCallback((snapshot: PortalCloudSnapshot<RemotePortalPayload>) => {
     const payload = snapshot.payload
+    cloudRawPayloadRef.current = structuredClone(payload)
     if (!payload.plannerState || typeof payload.plannerState !== 'object') throw new Error('Çevrimiçi liste kaydı okunamadı. Yerel kayıtla değiştirilmedi.')
     const nextPlannerState = sanitizePlannerState(payload.plannerState as Partial<PlannerState>, buildFallbackState())
     const nextBindings = sanitizeUserBindings(payload.userBindings)
@@ -2854,6 +2918,22 @@ function App() {
     setCloudState('ready')
     setCloudStateText(isCloudWriteEnabled ? adminCloudWriteUnlockedRef.current ? 'Bulut kaydı aktif.' : CLOUD_AUTH_LOCKED_TEXT : CLOUD_READ_ONLY_TEXT)
   }, [])
+  const acceptPortalSave = useCallback((snapshot: PortalCloudSnapshot<RemotePortalPayload>, submitted: RemotePortalPayload) => {
+    const plannerState = sanitizePlannerState(snapshot.payload.plannerState as Partial<PlannerState>, buildFallbackState())
+    const bindings = sanitizeUserBindings(snapshot.payload.userBindings)
+    const savedView = buildRemotePayload(plannerState, bindings)
+    const currentView = JSON.parse(portalViewRef.current.payload) as RemotePortalPayload
+    const nextView = mergeSavedScheduleView(submitted, savedView, currentView)
+    cloudRawPayloadRef.current = structuredClone(snapshot.payload)
+    cloudPayloadRef.current = JSON.stringify(savedView)
+    cloudRevisionRef.current = snapshot.updatedAt
+    latestDataRef.current = nextView.plannerState as PlannerState
+    setDataState(nextView.plannerState as PlannerState)
+    setUserBindingsState(sanitizeUserBindings(nextView.userBindings))
+    setCloudState('ready')
+    setCloudStateText('Bulut kaydı aktif.')
+    setCloudLastSavedAt(snapshot.updatedAt)
+  }, [])
   const refreshPublishedPortal = useCallback(async (initial = false): Promise<boolean> => {
     if (portalRefreshPromise.current) {
       const result = await portalRefreshPromise.current
@@ -2861,7 +2941,7 @@ function App() {
     }
     const start = portalRefreshContext()
     if (!isSupabaseConfigured || !canStartPortalRefresh(start)) return false
-    const token = start.accessMode === 'assistant' ? safeReadAssistantAccessToken() : ''
+    const token = start.accessMode === 'assistant' ? getPersonalToken() || safeReadAssistantAccessToken() : ''
     if (!start.hydrated) { setPortalReadPending(true); setPortalRefreshError(''); setCloudState('checking'); setCloudStateText('Çevrimiçi liste yükleniyor…') }
     const run = async () => {
       try {
@@ -2884,15 +2964,16 @@ function App() {
         return true
       } catch (error) {
         const current = portalRefreshContext()
-        if (start.accessMode !== current.accessMode || token !== (current.accessMode === 'assistant' ? safeReadAssistantAccessToken() : '')) return false
+        if (start.accessMode !== current.accessMode || token !== (current.accessMode === 'assistant' ? getPersonalToken() || safeReadAssistantAccessToken() : '')) return false
         const message = error instanceof Error ? error.message : 'Liste yenilenemedi.'
         setPortalRefreshError(message)
         if (isPortalAccessError(error)) {
           cloudCanWriteRef.current = false
           setCloudState('error'); setCloudStateText('Liste erişimi için yeniden giriş gerekli.')
           if (start.accessMode === 'assistant') {
-            storeAssistantAccessToken(''); setAssistantAccessRemembered(false); setSession(null); setLoginView('assistant-password'); setAssistantUserPickerOpen(false)
-            setNotice({ type: 'warn', text: 'Cihaz doğrulaması sona erdi. Güncel asistan şifresiyle yeniden giriş yap.' })
+            const wasPersonal = Boolean(getPersonalToken())
+            setPersonalToken(''); setPersonalActor(null); storeAssistantAccessToken(''); setAssistantAccessRemembered(false); setSession(null); setLoginView(wasPersonal ? 'assistant' : 'assistant-password'); setAssistantUserPickerOpen(false)
+            setNotice({ type: 'warn', text: 'Oturumun sona erdi. Şifrenle yeniden giriş yap.' })
           } else {
             portalAuthExpiredRef.current = true
             adminCloudWriteUnlockedRef.current = false; setIsAdminCloudAuthVerified(false); setAdminCloudAuthStatus('signed-out'); setAdminCloudAuthMessage('Admin oturumunu yeniden doğrula. Kaydedilmemiş düzenlemelerin korunuyor.')
@@ -2907,6 +2988,7 @@ function App() {
   }, [applyPortalSnapshot, portalRefreshContext])
 
   const handleDutyPlannerPublished = useCallback((payload: PublishedPortalPayload, revision: string) => {
+    cloudRawPayloadRef.current = structuredClone(payload)
     const nextPlannerState = payload.plannerState as PlannerState
     const nextBindings = sanitizeUserBindings(payload.userBindings)
     // The RPC returned the committed snapshot. Keep the portal's autosave CAS in step with it.
@@ -2935,7 +3017,7 @@ function App() {
   }, [])
 
   const openDutyPlanner = () => {
-    if (!isSupabaseConfigured || !isSecureCloudWriteUnlocked) {
+    if (!isSupabaseConfigured || !isSecureCloudWriteUnlocked || !canManageDuty) {
       showWarning('Çevrimiçi nöbet planlamak için güvenli admin girişi gerekli.')
       return
     }
@@ -3169,14 +3251,15 @@ function App() {
   }, [portalAccessMode, portalRefreshNonce, refreshPublishedPortal])
 
   useEffect(() => {
-    if (session?.role !== 'admin') cloudCanWriteRef.current = false
+    if (!canWritePlanning) cloudCanWriteRef.current = false
     else if (portalHasSnapshot && isSecureCloudWriteUnlocked && cloudState === 'ready') cloudCanWriteRef.current = isCloudWriteEnabled && adminCloudWriteUnlockedRef.current
-  }, [session, portalHasSnapshot, isSecureCloudWriteUnlocked, cloudState])
+  }, [session, portalHasSnapshot, isSecureCloudWriteUnlocked, cloudState, canWritePlanning])
 
   useEffect(() => {
     if (
       dutyPlannerOpen ||
-      session?.role !== 'admin' ||
+      isCloudSaving ||
+      !canWritePlanning ||
       !isSupabaseConfigured ||
       !supabase ||
       !cloudHydratedRef.current ||
@@ -3205,81 +3288,22 @@ function App() {
           userBindings: Record<string, string>
         }
 
-        const { data: remoteRow, error: remoteReadError } = await supabase
-          .from(REMOTE_STATE_TABLE)
-          .select('updated_at')
-          .eq('id', REMOTE_STATE_ROW_ID)
-          .maybeSingle()
-
-        if (remoteReadError || !remoteRow) {
+        try {
+          const permittedPayload = scopedSchedulePayload(cloudRawPayloadRef.current, payloadObject, { full: canManageAll, daily: canManageDaily, duty: canManageDuty })
+          const saved = await savePortalState(permittedPayload, cloudRevisionRef.current, 'auto-save')
+          acceptPortalSave(saved, payloadObject)
+          if (canManageAll) {
+            try {
+              const provisioned = await provisionPersonalAccounts()
+              if (provisioned.credentials.length) setNewCredentials(previous => [...previous.filter(existing => !provisioned.credentials.some(item => item.id === existing.id)), ...provisioned.credentials])
+              if (provisioned.incomplete) setNotice({ type: 'warn', text: 'Oluşturulan şifreleri aşağıdan alabilirsin. Kalan hesaplar için Yetkilendirme → Eksik hesapları tamamla seçeneğini kullan. Şifresi görünmeyen oluşturulmuş hesapları Şifreler bölümünden sıfırla.' })
+            } catch { setNotice({type:'warn',text:'Liste kaydedildi; yeni şifrelerin tamamı alınamadı. Yetkilendirme bölümünden eksik hesapları tamamla. Hesap hazırsa ama şifresi görünmüyorsa Şifreler bölümünden sıfırla.'}) }
+          }
+        } catch (cause) {
           cloudCanWriteRef.current = false
           setCloudState('error')
-          setCloudStateText(CLOUD_SAFE_GUARD_TEXT)
-          setIsCloudSaving(false)
-          return
-        }
-
-        const remoteUpdatedAt =
-          typeof remoteRow.updated_at === 'string' && remoteRow.updated_at ? remoteRow.updated_at : null
-        const knownRevision = cloudRevisionRef.current
-        if (knownRevision && remoteUpdatedAt && knownRevision !== remoteUpdatedAt) {
-          cloudCanWriteRef.current = false
-          setCloudState('error')
-          setCloudStateText(CLOUD_CONFLICT_TEXT)
-          setIsCloudSaving(false)
-          return
-        }
-
-        const nextUpdatedAt = new Date().toISOString()
-        const updateBase = supabase
-          .from(REMOTE_STATE_TABLE)
-          .update({
-            payload: payloadObject,
-            updated_at: nextUpdatedAt,
-          })
-          .eq('id', REMOTE_STATE_ROW_ID)
-        const guardedUpdate = remoteUpdatedAt ? updateBase.eq('updated_at', remoteUpdatedAt) : updateBase
-        const { data: updatedRows, error } = await guardedUpdate.select('updated_at')
-
-        if (error) {
-          cloudCanWriteRef.current = false
-          setCloudState('error')
-          setCloudStateText(CLOUD_CONFLICT_TEXT)
-          setIsCloudSaving(false)
-          return
-        }
-
-        const updatedAtFromServer =
-          Array.isArray(updatedRows) && updatedRows.length
-            ? typeof updatedRows[0]?.updated_at === 'string'
-              ? updatedRows[0].updated_at
-              : null
-            : null
-        if (!updatedAtFromServer) {
-          cloudCanWriteRef.current = false
-          setCloudState('error')
-          setCloudStateText(CLOUD_CONFLICT_TEXT)
-          setIsCloudSaving(false)
-          return
-        }
-
-        const nowMs = Date.now()
-        if (nowMs - cloudHistoryBackupLastAtRef.current >= AUTO_HISTORY_BACKUP_MIN_INTERVAL_MS) {
-          cloudHistoryBackupLastAtRef.current = nowMs
-          void supabase.from(REMOTE_STATE_HISTORY_TABLE).insert({
-            state_id: REMOTE_STATE_ROW_ID,
-            payload: payloadObject,
-            saved_at: updatedAtFromServer,
-            source: 'auto-save-throttled',
-          })
-        }
-
-        cloudPayloadRef.current = cloudPayload
-        cloudRevisionRef.current = updatedAtFromServer
-        setCloudState('ready')
-        setCloudStateText(isCloudWriteEnabled ? 'Bulut kaydı aktif.' : CLOUD_READ_ONLY_TEXT)
-        setCloudLastSavedAt(updatedAtFromServer)
-        setIsCloudSaving(false)
+          setCloudStateText(cause instanceof Error ? cause.message : CLOUD_CONFLICT_TEXT)
+        } finally { setIsCloudSaving(false) }
       }
 
       void persistCloudState()
@@ -3291,7 +3315,7 @@ function App() {
         cloudSaveTimerRef.current = null
       }
     }
-  }, [cloudPayload, dutyPlannerOpen, isAdminCloudAuthVerified, session, cloudState, setIsCloudSaving])
+  }, [cloudPayload, dutyPlannerOpen, isAdminCloudAuthVerified, session, cloudState, isCloudSaving, setIsCloudSaving, canWritePlanning, canManageAll, canManageDaily, canManageDuty, acceptPortalSave])
 
   useEffect(() => {
     if (
@@ -3321,36 +3345,25 @@ function App() {
   }, [assistantAccounts, assistantUsernameInput, loginView])
 
   useEffect(() => {
-    setUserBindings((previous) => {
-      const validNameByKey = new Map(
-        data.assistants.map((assistant) => [assistant.toLocaleLowerCase('tr'), assistant] as const),
-      )
-      const next = Object.fromEntries(
-        Object.entries(previous).flatMap(([rawKey, rawValue]) => {
-          const key = rawKey.trim().toLocaleLowerCase('tr')
-          const value = normalizeAssistantName(String(rawValue))
-          if (!value) {
-            return []
-          }
-          const validName = validNameByKey.get(value.toLocaleLowerCase('tr'))
-          if (!validName || key !== validName.toLocaleLowerCase('tr')) {
-            return []
-          }
-          return [[validName.toLocaleLowerCase('tr'), validName] as const]
-        }),
-      ) as Record<string, string>
-
-      const previousKeys = Object.keys(previous)
-      const nextKeys = Object.keys(next)
-      if (
-        previousKeys.length === nextKeys.length &&
-        previousKeys.every((key) => previous[key] === next[key])
-      ) {
-        return previous
-      }
-      return next
-    })
-  }, [data.assistants, setUserBindings])
+    // Initial hydration must not be invalidated by a no-op binding cleanup.
+    if (!canManageAll || !portalHasSnapshot) return
+    const validNameByKey = new Map(
+      data.assistants.map((assistant) => [assistant.toLocaleLowerCase('tr'), assistant] as const),
+    )
+    const next = Object.fromEntries(
+      Object.entries(userBindings).flatMap(([rawKey, rawValue]) => {
+        const key = rawKey.trim().toLocaleLowerCase('tr')
+        const value = normalizeAssistantName(String(rawValue))
+        if (!value) return []
+        const validName = validNameByKey.get(value.toLocaleLowerCase('tr'))
+        if (!validName || key !== validName.toLocaleLowerCase('tr')) return []
+        return [[validName.toLocaleLowerCase('tr'), validName] as const]
+      }),
+    ) as Record<string, string>
+    const previousKeys = Object.keys(userBindings)
+    if (previousKeys.length === Object.keys(next).length && previousKeys.every((key) => userBindings[key] === next[key])) return
+    setUserBindings(next)
+  }, [data.assistants, userBindings, setUserBindings, canManageAll, portalHasSnapshot])
 
   useEffect(() => {
     if (loginView !== 'assistant' && assistantUserPickerOpen) {
@@ -3359,7 +3372,7 @@ function App() {
   }, [assistantUserPickerOpen, loginView])
 
   useEffect(() => {
-    if (dutyPlannerOpen || !cloudHydratedRef.current || portalRefreshPromise.current || latestDataRef.current.weekStartISO === currentWeekStartISO) return
+    if (!canManageDaily || dutyPlannerOpen || !cloudHydratedRef.current || portalRefreshPromise.current || latestDataRef.current.weekStartISO === currentWeekStartISO) return
     setData((previous) =>
       previous.weekStartISO === currentWeekStartISO
         ? previous
@@ -3368,7 +3381,7 @@ function App() {
             weekStartISO: currentWeekStartISO,
           },
     )
-  }, [currentWeekStartISO, dutyPlannerOpen, cloudLastSavedAt, portalReadPending, portalLastCheckedAt, setData])
+  }, [currentWeekStartISO, dutyPlannerOpen, cloudLastSavedAt, portalReadPending, portalLastCheckedAt, setData, canManageDaily])
 
   useEffect(() => {
     if (!session) {
@@ -3561,6 +3574,7 @@ function App() {
   const openAssistantAccess = async (target: AssistantAccessTarget) => {
     setNotice(null)
     setAssistantAccessTarget(target)
+    if (target === 'assistant') { setPersonalPin(''); setLoginView('assistant'); return }
     const rememberedToken = safeReadAssistantAccessToken()
     if (!rememberedToken) {
       setAssistantAccessRemembered(false)
@@ -3673,7 +3687,7 @@ function App() {
           loginAsSpecialist()
         } else {
           setLoginView('assistant')
-          showSuccess('Bu cihaz, asistan şifresi değişene kadar hatırlandı.')
+          showSuccess('Bu cihaz, uzman şifresi değişene kadar hatırlandı.')
         }
         return
       }
@@ -3702,16 +3716,6 @@ function App() {
     }
   }
 
-  const resetAssistantAccessPassword = () => {
-    storeAssistantAccessToken('')
-    setAssistantAccessRemembered(false)
-    setAssistantAccessPassword('')
-    setAssistantAccessBlockedUntil(0)
-    setAssistantUserPickerOpen(false)
-    setLoginView('assistant-password')
-    setNotice(null)
-  }
-
   const changeAssistantAccessPassword = async () => {
     if (!assistantPasswordNew || !assistantPasswordConfirm) {
       showWarning('Yeni şifreyi iki kutuya da yaz.')
@@ -3732,13 +3736,7 @@ function App() {
 
     setAssistantPasswordSaving(true)
     try {
-      const { data: authData, error: authError } = await supabase.auth.getSession()
-      if (authError || !authData.session?.user) {
-        showWarning(
-          'Şifreyi değiştirmek için güvenli Supabase admin oturumu gerekli. Çıkış yapıp admin olarak tekrar giriş yap.',
-        )
-        return
-      }
+      if (!canManageAll) { showWarning('Şifre ayarı için tam yönetim yetkisi gerekli.'); return }
 
       const { error } = await supabase.rpc(CHANGE_ASSISTANT_ACCESS_PASSWORD_RPC, {
         p_new_password: assistantPasswordNew,
@@ -3765,6 +3763,7 @@ function App() {
   }
 
   const loginAsAdmin = async () => {
+    if (getPersonalToken()) { await logoutPersonal(); setPersonalActor(null) }
     // Event handler: read the clock when the admin presses Giriş, never during render.
     // eslint-disable-next-line react-hooks/purity
     const now = Date.now()
@@ -3963,30 +3962,29 @@ function App() {
       return
     }
 
-    if (!assistantAccessRemembered) {
-      resetAssistantAccessPassword()
-      showWarning('Asistan seçimine devam etmek için giriş şifresini doğrula.')
-      return
-    }
-
-    const selectedAssistantName = matchedAssistantAccount.assistantName
-    const selectedUsername = matchedAssistantAccount.username
-
-    setSession({
-      role: 'assistant',
-      username: selectedUsername,
-      assistantName: selectedAssistantName,
-    })
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(LAST_ASSISTANT_USER_KEY, selectedAssistantName)
-    }
-    void recordAssistantLoginEvent(selectedAssistantName)
-    setNotice(null)
-    setObserverAssistant(selectedAssistantName)
-    setAssistantTableMonthDraft(observerMonth)
-    setAssistantTableMonthActive(observerMonth)
-    setAssistantMonthlyTableOpen(false)
-    setAssistantUserPickerOpen(false)
+    const account = personalDirectory.find(item => item.name === matchedAssistantAccount.assistantName)
+    if (!account) { showWarning('Asistan hesabı bulunamadı. Listeyi yenileyip tekrar dene.'); return }
+    if (!/^\d{4}$/.test(personalPin)) { showWarning('Dört haneli kişisel şifreni gir.'); return }
+    if (assistantAccessChecking) return
+    setAssistantAccessChecking(true)
+    try {
+      const result = await loginPersonal(account.id, personalPin)
+      setPersonalActor(result.actor)
+      setPersonalPin('')
+      setSession({role:'assistant', username:account.id, assistantName:result.actor.name})
+      localStorage.setItem(LAST_ASSISTANT_USER_KEY, result.actor.name)
+      setObserverAssistant(result.actor.name)
+      setAssistantAccessRemembered(false)
+      setIsAdminCloudAuthVerified(false)
+      setNotice(null)
+      setAssistantUserPickerOpen(false)
+      setAssistantMonthlyTableOpen(false)
+      cloudHydratedRef.current = false
+      cloudRevisionRef.current = null
+      setPortalHasSnapshot(false)
+      setPortalRefreshNonce(value => value + 1)
+    } catch (cause) { showWarning(cause instanceof Error ? cause.message : 'Giriş yapılamadı.') }
+    finally { setAssistantAccessChecking(false) }
   }
 
   const logout = () => {
@@ -3995,6 +3993,12 @@ function App() {
       showWarning('Toplu kayıt tamamlandıktan sonra çıkış yapabilirsin.')
       return
     }
+    if (getPersonalToken()) { void logoutPersonal(); setPersonalToken('') }
+    setPersonalActor(null)
+    setPersonalPin('')
+    setNewCredentials([])
+    setOpenedSwapId(null)
+    setOpenedRevisionId(undefined)
     setLibraryAdminOpened(false)
     setMcqOpened(false)
     if (session?.role === 'admin' && supabase) {
@@ -4032,9 +4036,11 @@ function App() {
       showWarning('Toplu kayıt devam ediyor; tamamlanmasını bekle.')
       return
     }
+    if (!canManageAll && !(section === 'library' && canManageLibrary) && !(section === 'planner' && canManageDaily) && !(section === 'duty' && canManageDuty) && !(section === 'bulkImport' && canWritePlanning)) { showWarning('Bu bölüm için yetkin yok.'); return }
     if (section === 'library') setLibraryAdminOpened(true)
     if (section === 'mcq') setMcqOpened(true)
     setAdminSection(section)
+    setMode('admin')
     if (section === 'backups') {
       void refreshBackups()
     }
@@ -4057,6 +4063,7 @@ function App() {
       randomizeObserverPersonList()
     }
     setObserverSection(section)
+    setMode('observer')
   }
 
   const openAssistantUserPicker = () => {
@@ -4067,7 +4074,7 @@ function App() {
   }
 
   useEffect(() => {
-    if (session?.role !== 'assistant') {
+    if (session?.role !== 'assistant' || !portalHasSnapshot || personalActor?.must_change_password) {
       return
     }
 
@@ -4082,7 +4089,7 @@ function App() {
       setAssistantUsernameInput(session.assistantName ?? '')
       setAssistantUserPickerOpen(false)
     }
-  }, [data.assistants, session])
+  }, [data.assistants, session, portalHasSnapshot, personalActor])
 
   const findAssignedLocationForPerson = (
     state: PlannerState,
@@ -4625,7 +4632,8 @@ function App() {
   }
 
   const createPreChangeBackup = async (source: string, throttleKey = source, force = false) => {
-    if (!isSupabaseConfigured || !supabase || !cloudCanWriteRef.current) {
+    if (!isSupabaseConfigured || !supabase || !cloudCanWriteRef.current || !canManageAll) {
+      // Scoped writes receive their backup atomically inside portal_save_state.
       return true
     }
 
@@ -4656,7 +4664,7 @@ function App() {
   const persistPlannerStateNow = async (
     nextPlannerState: PlannerState,
     sourceLabel: string,
-  ): Promise<boolean> => {
+  ): Promise<PlannerState | null> => {
     if (
       !isSupabaseConfigured ||
       !supabase ||
@@ -4664,82 +4672,30 @@ function App() {
       !cloudCanWriteRef.current
     ) {
       showWarning(`${sourceLabel} yerelde işlendi ancak buluta yazılamadı. Üstteki Bulut Senkron uyarısını kontrol et.`)
-      return false
+      return null
     }
 
     setIsCloudSaving(true)
     const payloadObject = buildRemotePayload(nextPlannerState, userBindings)
-    const payloadString = JSON.stringify(payloadObject)
 
-    const { data: remoteRow, error: remoteReadError } = await supabase
-      .from(REMOTE_STATE_TABLE)
-      .select('updated_at')
-      .eq('id', REMOTE_STATE_ROW_ID)
-      .maybeSingle()
-
-    if (remoteReadError || !remoteRow) {
+    try {
+      const permittedPayload = scopedSchedulePayload(cloudRawPayloadRef.current, payloadObject, { full: canManageAll, daily: canManageDaily, duty: canManageDuty })
+      const saved = await savePortalState(permittedPayload, cloudRevisionRef.current, sourceLabel)
+      const savedState = sanitizePlannerState(saved.payload.plannerState as Partial<PlannerState>, buildFallbackState())
+      cloudRawPayloadRef.current = structuredClone(saved.payload)
+      cloudPayloadRef.current = JSON.stringify(buildRemotePayload(savedState, sanitizeUserBindings(saved.payload.userBindings)))
+      cloudRevisionRef.current = saved.updatedAt
+      setCloudState('ready')
+      setCloudStateText('Bulut kaydı aktif.')
+      setCloudLastSavedAt(saved.updatedAt)
+      return savedState
+    } catch (cause) {
       cloudCanWriteRef.current = false
       setCloudState('error')
-      setCloudStateText(CLOUD_SAFE_GUARD_TEXT)
-      setIsCloudSaving(false)
-      showWarning(`${sourceLabel} yerelde işlendi ancak bulut kaydı okunamadı.`)
-      return false
-    }
-
-    const remoteUpdatedAt =
-      typeof remoteRow.updated_at === 'string' && remoteRow.updated_at ? remoteRow.updated_at : null
-    const knownRevision = cloudRevisionRef.current
-    if (knownRevision && remoteUpdatedAt && knownRevision !== remoteUpdatedAt) {
-      cloudCanWriteRef.current = false
-      setCloudState('error')
-      setCloudStateText(CLOUD_CONFLICT_TEXT)
-      setIsCloudSaving(false)
-      showWarning(`${sourceLabel} yerelde işlendi ancak bulutta daha yeni kayıt olduğu için online yazılmadı.`)
-      return false
-    }
-
-    const nextUpdatedAt = new Date().toISOString()
-    const updateBase = supabase
-      .from(REMOTE_STATE_TABLE)
-      .update({
-        payload: payloadObject,
-        updated_at: nextUpdatedAt,
-      })
-      .eq('id', REMOTE_STATE_ROW_ID)
-    const guardedUpdate = remoteUpdatedAt ? updateBase.eq('updated_at', remoteUpdatedAt) : updateBase
-    const { data: updatedRows, error } = await guardedUpdate.select('updated_at')
-
-    if (error) {
-      cloudCanWriteRef.current = false
-      setCloudState('error')
-      setCloudStateText(CLOUD_CONFLICT_TEXT)
-      setIsCloudSaving(false)
-      showWarning(`${sourceLabel} yerelde işlendi ancak online kayıt güncellenemedi.`)
-      return false
-    }
-
-    const updatedAtFromServer =
-      Array.isArray(updatedRows) && updatedRows.length
-        ? typeof updatedRows[0]?.updated_at === 'string'
-          ? updatedRows[0].updated_at
-          : null
-        : null
-    if (!updatedAtFromServer) {
-      cloudCanWriteRef.current = false
-      setCloudState('error')
-      setCloudStateText(CLOUD_CONFLICT_TEXT)
-      setIsCloudSaving(false)
-      showWarning(`${sourceLabel} yerelde işlendi ancak online kayıt doğrulanamadı.`)
-      return false
-    }
-
-    cloudPayloadRef.current = payloadString
-    cloudRevisionRef.current = updatedAtFromServer
-    setCloudState('ready')
-    setCloudStateText('Bulut kaydı aktif.')
-    setCloudLastSavedAt(updatedAtFromServer)
-    setIsCloudSaving(false)
-    return true
+      setCloudStateText(cause instanceof Error ? cause.message : CLOUD_CONFLICT_TEXT)
+      showWarning(`${sourceLabel}: ${cause instanceof Error ? cause.message : 'Kayıt tamamlanamadı.'}`)
+      return null
+    } finally { setIsCloudSaving(false) }
   }
 
   const createManualBackup = async () => {
@@ -4879,6 +4835,7 @@ function App() {
     })
 
     const syncedPayload = JSON.stringify(restoredPayload)
+    cloudRawPayloadRef.current = structuredClone(restoredPayload)
     cloudPayloadRef.current = syncedPayload
     cloudRevisionRef.current = restoredUpdatedAt
     cloudHydratedRef.current = true
@@ -5488,6 +5445,7 @@ function App() {
     try {
       await createPreChangeBackup('before-bulk-import', 'bulk-import', true)
       if (baseState !== latestDataRef.current) return { ok: false, message: 'Yedek alınırken kayıtlar değişti. Yeniden önizle.' }
+      let committedState = result.nextState
       if (isSupabaseConfigured) {
         // Persist first: an unsuccessful cloud write must not look like a completed import.
         const saved = await persistPlannerStateNow(result.nextState, 'Toplu veri girişi')
@@ -5496,8 +5454,9 @@ function App() {
           showWarning(message)
           return { ok: false, message }
         }
+        committedState = saved
       }
-      setData(result.nextState)
+      setData(committedState)
       const message = `${result.rows.length} kayıt ${isSupabaseConfigured ? 'buluta' : 'bu cihazda'} kaydedildi.`
       showSuccess(message)
       return { ok: true, message }
@@ -7454,6 +7413,9 @@ function App() {
     </footer>
   )
 
+  if (personalRestoring) return <section className="page-shell card" role="status"><h1>Oturum kontrol ediliyor…</h1></section>
+  if (personalActor?.must_change_password) return <ChangePin name={personalActor.name} onLogout={logout} onChanged={actor => { setPersonalActor(actor); setPortalRefreshNonce(value => value + 1) }} />
+
   if (!session) {
     return (
       <div className="page-shell login-shell">
@@ -7651,26 +7613,10 @@ function App() {
             </div>
           ) : null}
 
-          {loginView === 'assistant' && isSupabaseConfigured && (!portalHasSnapshot || portalReadPending) ? (
-            <div className="assistant-device-status" role="status"><p>{portalRefreshError || 'Güncel asistan listesi yükleniyor…'}</p><button type="button" className="secondary" onClick={() => { void refreshPublishedPortal(true) }}>Yeniden dene</button></div>
-          ) : null}
-          {loginView === 'assistant' && (!isSupabaseConfigured || portalHasSnapshot && !portalReadPending) ? (
+          {loginView === 'assistant' ? (
             <>
-              <div className="assistant-device-status">
-                <div>
-                  <span>Bu Cihaz Hatırlanıyor</span>
-                  <strong>Şifre değişene kadar yeniden şifre sorulmaz.</strong>
-                </div>
-                <div className="assistant-device-actions">
-                  <button
-                    type="button"
-                    className="ghost-button compact-action"
-                    onClick={resetAssistantAccessPassword}
-                  >
-                    Bu Cihazı Unut
-                  </button>
-                </div>
-              </div>
+              <p className="hint-text">İsmini seç, ardından dört haneli kişisel şifreni gir.</p>
+              {personalDirectoryError ? <div className="notice warning" role="alert">{personalDirectoryError}<button type="button" className="ghost-button" onClick={() => setPortalRefreshNonce(value => value + 1)}>Yeniden dene</button></div> : null}
               <div className="date-control">
                 <label htmlFor="assistant-picker-search">Asistan Seç</label>
                 <div className="assistant-user-picker">
@@ -7748,6 +7694,9 @@ function App() {
                 </p>
               ) : null}
 
+              <label className="access-login-pin" htmlFor="personal-login-pin">Kişisel şifren
+                <input id="personal-login-pin" type="password" inputMode="numeric" autoComplete="current-password" maxLength={4} pattern="[0-9]{4}" value={personalPin} onChange={event => setPersonalPin(event.target.value.replace(/\D/g, '').slice(0, 4))} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void loginAsAssistant() } }} placeholder="4 haneli şifre" />
+              </label>
               <div className="login-actions">
                 <button
                   type="button"
@@ -7774,19 +7723,19 @@ function App() {
     )
   }
 
-  if (session.role === 'admin' && dutyPlannerOpen && portalHasSnapshot) {
+  if (canManageDuty && dutyPlannerOpen && portalHasSnapshot) {
     // Keep the frame and any pending planner edits mounted during background/auth changes.
     return <Suspense fallback={<section className="page-shell card"><p>Nöbet planlayıcı açılıyor…</p></section>}><DutyPlannerPortal onClose={closeDutyPlanner} onPublished={handleDutyPlannerPublished} /></Suspense>
   }
 
-  if (isSupabaseConfigured && (!portalHasSnapshot || !portalAccessMode || session.role === 'admin' && !isSecureCloudWriteUnlocked)) {
+  if (isSupabaseConfigured && (!portalHasSnapshot || !portalAccessMode || canManageAny && !isSecureCloudWriteUnlocked)) {
     return <section className="page-shell card" aria-live="polite"><h1>Çalışma listesi</h1><p>{portalRefreshError || (!portalAccessMode ? 'Liste için girişini yeniden doğrulamalısın.' : 'Çevrimiçi liste yükleniyor…')}</p><div className="login-actions"><button type="button" disabled={portalReadPending} onClick={() => { void refreshPublishedPortal(true) }}>{portalReadPending ? 'Yükleniyor…' : 'Yeniden dene'}</button>{session.role === 'admin' ? <button type="button" className="secondary" onClick={() => { setSession(null); setLoginView('admin') }}>Admin girişini yenile</button> : null}{portalHasSnapshot && session.role === 'admin' ? <button type="button" className="secondary" onClick={() => {
       const url = URL.createObjectURL(new Blob([JSON.stringify(buildRemotePayload(data, userBindings), null, 2)], { type: 'application/json' }))
       const link = document.createElement('a'); link.href = url; link.download = 'calisma-listesi-kaydedilmemis-yedek.json'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
     }}>Yerel düzenlemeyi yedekle</button> : null}</div><p className="hint-text">Kaydedilmemiş düzenlemelerin bu pencerede korunur.</p>{appFooter}</section>
   }
 
-  if (session.role === 'admin' && plannerWeeklyExportOpen) {
+  if (canManageDaily && plannerWeeklyExportOpen) {
     return (
       <div className="page-shell weekly-export-shell">
         <WeeklyRotaExportView
@@ -7889,7 +7838,7 @@ function App() {
               <h1>Çalışma Listesi Portalı</h1>
             </div>
           </div>
-          {session.role === 'admin' ? (
+          {canManageDuty ? (
             <button
               type="button"
               className="duty-planner-link"
@@ -7906,11 +7855,11 @@ function App() {
             <span>{portalRefreshError ? 'Yenileme bekliyor' : portalLastCheckedAt ? `Son kontrol: ${new Date(portalLastCheckedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}` : 'Liste kontrol ediliyor…'}</span>
             <button type="button" onClick={() => { void refreshPublishedPortal().then(ok => { if (!ok && !canStartPortalRefresh(portalRefreshContext())) setPortalRefreshError('Açık düzenleme veya kayıt tamamlandığında liste yeniden kontrol edilecek.') }) }} aria-label="Yayınlanan listeyi yeniden kontrol et">Yenile</button>
           </div> : null}
-          {session.role === 'admin' ? (
+          {canManageAll ? (
             <>
               <div className="session-role">
                 <span>Aktif Giriş</span>
-                <strong>Admin</strong>
+                <strong>{personalActor ? `${personalActor.name} · Tüm yetkiler` : 'Admin'}</strong>
               </div>
 
               <div className={`session-role cloud-sync cloud-${cloudState}`}>
@@ -7935,13 +7884,13 @@ function App() {
               {isSupabaseAdminAuthRequired ? (
                 <div className={`session-role cloud-sync cloud-${isSecureCloudWriteUnlocked ? 'ready' : 'error'}`}>
                   <span>Admin Güvenlik</span>
-                  <strong>{adminCloudAuthMessage}</strong>
+                  <strong>{personalReady ? 'Kişisel yetki doğrulandı' : adminCloudAuthMessage}</strong>
                 </div>
               ) : null}
             </>
           ) : null}
 
-          {session.role === 'assistant' ? (
+          {session.role === 'assistant' && !canManageAll ? (
             <div className="session-role assistant-welcome-card">
               <span>
                 {session.assistantName === SPECIALIST_LOGIN_NAME ? 'Uzman' : 'Asistan Hekim'}
@@ -7953,6 +7902,10 @@ function App() {
           ) : null}
 
           <div className="header-actions">
+            {canManageAll || personalReady ? <NotificationHub key={personalActor?.id ?? 'admin'} canApprove={canManageAll} onOpen={(kind,id) => {
+              if (kind === 'guide') { setOpenedRevisionId(id); selectAdminSection('library') }
+              else { setOpenedSwapId(id); if (canManageAll) selectAdminSection('swaps'); else selectObserverSection('swaps') }
+            }} /> : null}
             <button
               type="button"
               className="ghost-button"
@@ -7970,72 +7923,33 @@ function App() {
         <div className={`notice ${notice.type === 'ok' ? 'success' : 'warning'}`}>{notice.text}</div>
       ) : null}
 
-      {mode === 'admin' ? (
+      <CredentialNotice credentials={newCredentials} onClose={() => setNewCredentials([])} />
+
+      {mode === 'admin' && canManageAny ? (
         <main className="stack-layout">
           <section className="card fade-up delay-2 section-switcher">
-            <h2>Admin Modülleri</h2>
+            <div className="access-heading"><h2>{canManageAll ? 'Admin Modülleri' : 'Yetkili Olduğun Alanlar'}</h2>{personalActor ? <button type="button" className="ghost-button" onClick={() => selectObserverSection('myPanel')}>← Çalışma listem</button> : null}</div>
             <div className="subpanel-toggle">
-              <button type="button" className={adminSection === 'bulkImport' ? 'active' : ''} onClick={() => selectAdminSection('bulkImport')}>Toplu Veri Girişi</button>
-
-              <button
-                type="button"
-                className={adminSection === 'assistants' ? 'active' : ''}
-                onClick={() => selectAdminSection('assistants')}
-              >
-                Asistanlar
-              </button>
-              <button
-                type="button"
-                className={adminSection === 'locations' ? 'active' : ''}
-                onClick={() => selectAdminSection('locations')}
-              >
-                Alanlar
-              </button>
-              <button
-                type="button"
-                className={adminSection === 'duty' ? 'active' : ''}
-                onClick={() => selectAdminSection('duty')}
-              >
-                Nöbet
-              </button>
-              <button
-                type="button"
-                className={adminSection === 'planner' ? 'active' : ''}
-                onClick={() => selectAdminSection('planner')}
-              >
-                Planlama
-              </button>
-              <button type="button" className={adminSection === 'library' ? 'active' : ''} onClick={() => selectAdminSection('library')}>
-                Rehberler
-              </button>
-              <button type="button" className={adminSection === 'mcq' ? 'active' : ''} onClick={() => selectAdminSection('mcq')}>MCQ</button>
-              <button
-                type="button"
-                className={adminSection === 'backups' ? 'active' : ''}
-                onClick={() => selectAdminSection('backups')}
-              >
-                Yedekler
-              </button>
-              <button
-                type="button"
-                className={adminSection === 'loginEvents' ? 'active' : ''}
-                onClick={() => selectAdminSection('loginEvents')}
-              >
-                Girişler
-              </button>
-              <button
-                type="button"
-                className={adminSection === 'password' ? 'active' : ''}
-                onClick={() => selectAdminSection('password')}
-              >
-                Şifreler
-              </button>
+              {([
+                ['bulkImport', 'Toplu Veri Girişi', canWritePlanning],
+                ['assistants', 'Asistanlar', canManageAll],
+                ['locations', 'Alanlar', canManageAll],
+                ['duty', 'Nöbet', canManageDuty],
+                ['planner', 'Planlama', canManageDaily],
+                ['library', 'Rehberler', canManageLibrary],
+                ['mcq', 'MCQ', canManageAll],
+                ['swaps', 'Nöbet Değişikliği', canManageAll],
+                ['permissions', 'Yetkilendirme', canManageAll],
+                ['backups', 'Yedekler', canManageAll],
+                ['loginEvents', 'Girişler', canManageAll],
+                ['password', 'Şifreler', canManageAll],
+              ] as Array<[AdminSection,string,boolean]>).filter(([, , allowed]) => allowed).map(([section,label]) => <button type="button" key={section} className={adminSection === section ? 'active' : ''} onClick={() => selectAdminSection(section)}>{label}</button>)}
             </div>
           </section>
 
           {libraryAdminOpened ? <div hidden={adminSection !== 'library'}>
             <Suspense fallback={<section className="card" role="status">Rehberler yükleniyor…</section>}>
-              <LibraryPanel admin active={adminSection === 'library'} onBusyChange={onLibraryBusyChange} />
+              <LibraryPanel access={canManageAll ? 'admin' : 'editor'} openRevisionId={openedRevisionId} active={adminSection === 'library'} onBusyChange={onLibraryBusyChange} />
             </Suspense>
           </div> : null}
 
@@ -8043,24 +7957,25 @@ function App() {
             <Suspense fallback={<section className="card" role="status">MCQ yükleniyor…</section>}><McqPanel key="admin-mcq" active={adminSection === 'mcq'} /></Suspense>
           </div> : null}
 
-          <div hidden={adminSection !== 'bulkImport'}>
+          {canWritePlanning ? <div hidden={adminSection !== 'bulkImport'}>
             <BulkImportPanel
               data={data}
               rules={bulkImportRules}
               hasDrafts={ownersEditMode || Object.values(plannerEditModes).some(Boolean)}
               onApply={applyBulkImport}
+              allowedKinds={canManageAll || canManageDaily && canManageDuty ? undefined : canManageDaily ? ['IZIN_ROTASYON','UZMAN_CALISMA','ROTASYONER'] : ['ASISTAN_NOBET','UZMAN_NOBET']}
             />
-          </div>
+          </div> : null}
 
-          {adminSection === 'bulkImport' ? (
+          {adminSection === 'bulkImport' && canWritePlanning ? (
             <section className="card fade-up delay-5 specialist-admin-card">
               <h2 id="bulk-record-management-title">Kayıt Yönetimi</h2>
               <p className="subtext">
-                Hafta/ay bazında kayıt silme, asistan çıkarma, alan kapatma ve manuel atama
-                temizleme işlemlerini buradan yönetebilirsin. Yeni kayıtlar için yukarıdaki alanı kullan.
+                Yetkili olduğun alanların kayıtlarını buradan yönetebilirsin.
+                Yeni kayıtlar için yukarıdaki alanı kullan.
               </p>
               <fieldset className="bulk-record-grid" aria-labelledby="bulk-record-management-title" disabled={bulkRecordBusy || isCloudSaving}>
-                <article className="specialist-input-card">
+                {canManageDuty ? <article className="specialist-input-card">
                   <h3>Asistan Nöbetleri</h3>
                   <p className="subtext">Seçilen ayın asistan nöbet kayıtlarını sil.</p>
                   <div className="specialist-delete-row">
@@ -8080,9 +7995,9 @@ function App() {
               </article>
             ) : null}
 
-                </article>
+                </article> : null}
 
-              <article className="specialist-input-card">
+              {canManageDaily ? <article className="specialist-input-card">
                 <h3>Uzman Günlük Çalışma</h3>
                 <p className="subtext">
                   Seçilen haftanın uzman günlük çalışma kayıtlarını sil.
@@ -8115,9 +8030,9 @@ function App() {
                     </ul>
                   </article>
                 ) : null}
-              </article>
+              </article> : null}
 
-              <article className="specialist-input-card">
+              {canManageDuty ? <article className="specialist-input-card">
                 <h3>Nöbetçi Uzmanlar</h3>
                 <p className="subtext">
                   Seçilen ayın nöbetçi uzman kayıtlarını sil.
@@ -8150,9 +8065,9 @@ function App() {
                     </ul>
                   </article>
                 ) : null}
-              </article>
+              </article> : null}
 
-              <article className="specialist-input-card rotator-input-card">
+              {canManageDaily ? <article className="specialist-input-card rotator-input-card">
                 <h3>Rotasyonerler</h3>
                 <p className="subtext">
                   Seçilen haftanın rotasyoner listesini ve rotasyoner oda atamalarını sil.
@@ -8185,9 +8100,9 @@ function App() {
                     </ul>
                   </article>
                 ) : null}
-              </article>
+              </article> : null}
 
-                <article className="specialist-input-card">
+                {canManageAll ? <article className="specialist-input-card">
                   <h3>Asistan Kaydı</h3>
                   <p className="subtext">Asistanı havuzdan çıkarır; kişiye ait nöbet ve atama kayıtlarını da temizler.</p>
                   <div className="specialist-delete-row">
@@ -8198,9 +8113,9 @@ function App() {
                     <button type="button" className="danger-soft-button" disabled={!data.assistants.includes(assistantToRemove) || ownersEditMode || Object.values(plannerEditModes).some(Boolean)} onClick={() => setAssistantRemovalTarget(assistantToRemove)}>Asistanı Çıkar</button>
                   </div>
                   {ownersEditMode || Object.values(plannerEditModes).some(Boolean) ? <p className="hint-text">Önce açık alan/planlama taslaklarını kaydet veya iptal et.</p> : null}
-                </article>
+                </article> : null}
 
-                <article className="specialist-input-card">
+                {canManageAll ? <article className="specialist-input-card">
                   <h3>Alan Kaydı</h3>
                   <p className="subtext">Seçilen alanı bugünden itibaren kapatır. Geçmiş tarihlerdeki kayıtları korunur.</p>
                   <div className="specialist-delete-row">
@@ -8211,9 +8126,9 @@ function App() {
                     <button type="button" className="danger-soft-button" disabled={!closableLocations.some((location) => location.id === locationToRemove) || ownersEditMode || Object.values(plannerEditModes).some(Boolean)} onClick={() => void runBulkRecordChange(() => removeLocation(locationToRemove))}>Alanı Kapat</button>
                   </div>
                   {ownersEditMode || Object.values(plannerEditModes).some(Boolean) ? <p className="hint-text">Önce açık alan/planlama taslaklarını kaydet veya iptal et.</p> : null}
-                </article>
+                </article> : null}
 
-                <article className="specialist-input-card bulk-manual-cleanup">
+                {canManageDaily ? <article className="specialist-input-card bulk-manual-cleanup">
                   <h3>Günlük Manuel Atamalar</h3>
                   <p className="subtext">Seçilen günün manuel oda, izin/rotasyon ve rotasyoner oda atamalarını temizle. Önce düzenlemeyi aç; temizleme Kaydet ile uygulanır.</p>
                   <div className="bulk-manual-controls">
@@ -8225,7 +8140,7 @@ function App() {
                     </>}
                   </div>
                   {isPlannerDayInEditMode(manualCleanupDay) ? <p className="hint-text">Bu günün planlama taslağı açık. Kaydet mevcut taslaktaki tüm değişiklikleri uygular; İptal tümünü geri alır.</p> : null}
-                </article>
+                </article> : null}
               </fieldset>
             </section>
           ) : null}
@@ -9024,15 +8939,17 @@ function App() {
             </section>
           ) : null}
 
-          {adminSection === 'password' ? (
+          {adminSection === 'permissions' && canManageAll ? <AccountManagement /> : null}
+          {adminSection === 'swaps' && canManageAll ? <DutySwapPanel actorId={personalActor?.id} canApprove selectedRequestId={openedSwapId} onChanged={() => { setPortalRefreshNonce(value => value + 1); window.dispatchEvent(new Event('portal-requests-changed')) }} /> : null}
+          {adminSection === 'password' && canManageAll ? (
             <>
             <section className="card fade-up delay-5 assistant-password-admin-card">
               <div className="assistant-password-admin-heading">
                 <div>
                   <p className="eyebrow">Erişim Güvenliği</p>
-                  <h2>Asistan Giriş Şifresi</h2>
+                  <h2>Uzman Giriş Şifresi</h2>
                   <p className="subtext">
-                    Asistan Hekim girişinden önce sorulan ortak şifreyi buradan
+                    Yalnız uzman girişinde kullanılan ortak şifreyi buradan
                     değiştirebilirsin.
                   </p>
                 </div>
@@ -9105,7 +9022,7 @@ function App() {
                 </button>
               </div>
             </section>
-            <Suspense fallback={<section className="card" role="status">Rehber şifre ayarları yükleniyor…</section>}><ContributorPasswordPanel /></Suspense>
+            <AccountManagement mode="reset" />
             </>
           ) : null}
         </main>
@@ -9143,11 +9060,20 @@ function App() {
                 Rehberler
               </button>
               <button type="button" className={observerSection === 'mcq' ? 'active' : ''} onClick={() => selectObserverSection('mcq')}>MCQ</button>
+              {personalActor ? <button type="button" className={observerSection === 'swaps' ? 'active' : ''} onClick={() => selectObserverSection('swaps')}>Nöbet Değişikliği</button> : null}
             </div>
+            {canManageAny ? <div className="access-scope-tabs" aria-label="Yönetim yetkilerin">
+              {canManageLibrary ? <button type="button" className="secondary" onClick={() => selectAdminSection('library')}>Rehber Yönetimi</button> : null}
+              {canManageDaily ? <button type="button" className="secondary" onClick={() => selectAdminSection('planner')}>Günlük Liste Yönetimi</button> : null}
+              {canManageDuty ? <button type="button" className="secondary" onClick={() => selectAdminSection('duty')}>Nöbet Listesi Yönetimi</button> : null}
+              {canManageAll ? <button type="button" className="secondary" onClick={() => selectAdminSection('permissions')}>Admin Paneli</button> : null}
+            </div> : null}
           </section>
+          {observerSection === 'swaps' && personalActor ? <DutySwapPanel actorId={personalActor.id} canApprove={canManageAll} selectedRequestId={openedSwapId} onChanged={() => { setPortalRefreshNonce(value => value + 1); window.dispatchEvent(new Event('portal-requests-changed')) }} /> : null}
+
 
           {observerSection === 'library' ? <Suspense fallback={<section className="card" role="status">Rehberler yükleniyor…</section>}>
-            <LibraryPanel onBusyChange={onLibraryBusyChange} contributorIdentity={loggedAssistantName && loggedAssistantName !== SPECIALIST_LOGIN_NAME ? { parentToken: safeReadAssistantAccessToken() ?? '', author: loggedAssistantName } : undefined} />
+            <LibraryPanel access={canManageAll ? 'admin' : 'reader'} onBusyChange={onLibraryBusyChange} />
           </Suspense> : null}
 
           {mcqOpened ? <div hidden={observerSection !== 'mcq'}>
@@ -9784,8 +9710,8 @@ function App() {
 
         </main>
       )}
-      {assistantEditingId && editingAssistant && session.role === 'admin' ? <AssistantEditDialog key={assistantEditingId} name={editingAssistant.name} rank={data.assistantRanks[editingAssistant.name] ?? 1} rankOptions={assistantInputLevels} disabled={!isSecureCloudWriteUnlocked || isCloudSaving || bulkRecordBusy || (isSupabaseConfigured && cloudState !== 'ready')} onSave={(name, rank) => saveAssistantProfile(assistantEditingId, name, rank)} onCancel={() => setAssistantEditingId(null)} onRemove={() => { setAssistantRemovalTarget(editingAssistant.name); setAssistantEditingId(null) }} /> : null}
-      {assistantRemovalTarget && session.role === 'admin' ? <AssistantRemovalDialog name={assistantRemovalTarget} disabled={!data.assistants.includes(assistantRemovalTarget) || !isSecureCloudWriteUnlocked || isCloudSaving || bulkRecordBusy || (isSupabaseConfigured && cloudState !== 'ready') || ownersEditMode || Object.values(plannerEditModes).some(Boolean)} onCancel={() => setAssistantRemovalTarget(null)} onConfirm={() => void runBulkRecordChange(() => { removeAssistant(assistantRemovalTarget); setAssistantRemovalTarget(null) })} /> : null}
+      {assistantEditingId && editingAssistant && canManageAll ? <AssistantEditDialog key={assistantEditingId} name={editingAssistant.name} rank={data.assistantRanks[editingAssistant.name] ?? 1} rankOptions={assistantInputLevels} disabled={!isSecureCloudWriteUnlocked || isCloudSaving || bulkRecordBusy || (isSupabaseConfigured && cloudState !== 'ready')} onSave={(name, rank) => saveAssistantProfile(assistantEditingId, name, rank)} onCancel={() => setAssistantEditingId(null)} onRemove={() => { setAssistantRemovalTarget(editingAssistant.name); setAssistantEditingId(null) }} /> : null}
+      {assistantRemovalTarget && canManageAll ? <AssistantRemovalDialog name={assistantRemovalTarget} disabled={!data.assistants.includes(assistantRemovalTarget) || !isSecureCloudWriteUnlocked || isCloudSaving || bulkRecordBusy || (isSupabaseConfigured && cloudState !== 'ready') || ownersEditMode || Object.values(plannerEditModes).some(Boolean)} onCancel={() => setAssistantRemovalTarget(null)} onConfirm={() => void runBulkRecordChange(() => { removeAssistant(assistantRemovalTarget); setAssistantRemovalTarget(null) })} /> : null}
       {appFooter}
     </div>
   )

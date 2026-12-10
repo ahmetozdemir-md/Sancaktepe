@@ -1,4 +1,5 @@
-import { supabase, REMOTE_STATE_ROW_ID, REMOTE_STATE_TABLE } from './supabase'
+import { getPersonalToken, portalRpc } from './access/client'
+import { readPortalState } from './portalCloudAccess'
 import { validateState } from '../public/nobet-planlayici/state-schema.js'
 import type { PublicationDraft, PublicationPortal, PublishedDuty } from './month-publication.js'
 import { synchronizePlannerSource, type PlannerSourcePortal } from './plannerSourceSync.js'
@@ -37,16 +38,16 @@ export class PlannerCloudError extends Error {
   }
 }
 
-function client() {
-  if (!supabase) throw new PlannerCloudError('Çevrimiçi bağlantı yapılandırılmamış.', 503)
-  return supabase
-}
-
 function fail(error: { code?: string; message?: string }): never {
   if (error.code === '40001') throw new PlannerCloudError('Liste başka bir pencerede değişti. Sayfayı yenileyip yeniden dene.', 409)
-  if (error.code === '42501' || error.code === 'PGRST301') throw new PlannerCloudError('Bu bölüm için yetkili admin girişi gerekli.', 403)
+  if (error.code === '42501' || error.code === 'PGRST301') throw new PlannerCloudError('Bu bölüm için nöbet yönetimi yetkisi gerekli.', 403)
   if (error.code === 'PGRST205' || error.code === '42P01' || error.code === 'PGRST202') throw new PlannerCloudError('Çevrimiçi nöbet kayıt altyapısı henüz hazır değil.', 503)
   throw new PlannerCloudError(error.message || 'Çevrimiçi işlem tamamlanamadı.', 422)
+}
+
+async function dutyRpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  try { return await portalRpc<T>(name, args) }
+  catch (error) { fail(error instanceof Error ? error : { message: 'Çevrimiçi işlem tamamlanamadı.' }) }
 }
 
 function revision(value: unknown): number {
@@ -63,20 +64,15 @@ export function checkPlannerState(value: unknown): RichPlannerState {
 }
 
 async function readStoredPlanner() {
-  const { data, error } = await client().from('duty_planner_state').select('state,revision').eq('id', 1).maybeSingle()
-  if (error) fail(error)
+  const data = await dutyRpc<{ state: unknown; revision: unknown } | null>('read_duty_planner')
   if (!data) throw new PlannerCloudError('Çevrimiçi nöbet taslağı bulunamadı. Mevcut nöbet yedeğini yükleyin.', 404)
   return { state: checkPlannerState(data.state), revision: revision(data.revision) }
 }
 
 /** Fetch only staff and monthly rotations, leaving large daily schedules out of refreshes. */
 async function readRotationSource() {
-  const fields = ['assistants', 'assistantRanks', 'assistantRegistry', 'locations', 'locationOwnersByMonth', 'postDutyPoolByMonth']
-  const { data, error } = await client().from(REMOTE_STATE_TABLE)
-    .select(fields.map(field => `${field}:payload->plannerState->${field}`).join(','))
-    .eq('id', REMOTE_STATE_ROW_ID).maybeSingle()
-  if (error) fail(error)
-  const source = data as unknown as Record<string, unknown> | null
+  const data = await dutyRpc<{ plannerState: Record<string, unknown> } | null>('read_duty_rotation_source')
+  const source = data?.plannerState
   const object = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value)
   if (!source || !Array.isArray(source.assistants) || !Array.isArray(source.locations)
     || !object(source.locationOwnersByMonth) || !object(source.postDutyPoolByMonth) || !object(source.assistantRanks)) {
@@ -99,8 +95,7 @@ function synchronize(state: RichPlannerState, portal: PlannerSourcePortal): Rich
 }
 
 async function storePlanner(state: RichPlannerState, expectedRevision: number) {
-  const { data, error } = await client().rpc('save_duty_planner', { p_state: state, p_revision: revision(expectedRevision) })
-  if (error) fail(error)
+  const data = await dutyRpc<{ revision: unknown }>('portal_save_duty_planner', { p_state: state, p_revision: revision(expectedRevision) })
   return { state, revision: revision(data?.revision) }
 }
 
@@ -134,9 +129,7 @@ export async function savePlanner(state: unknown, expectedRevision: number) {
 }
 
 export async function listPlannerBackups() {
-  const { data, error } = await client().from('duty_planner_history').select('id,kind,revision,saved_at,month')
-    .order('saved_at', { ascending: false }).limit(1000)
-  if (error) fail(error)
+  const data = await dutyRpc<Array<{ id: string; kind: string; revision: number; saved_at: string; month: string | null }>>('read_duty_planner_history')
   return { backups: (data ?? []).map(row => ({
     id: row.id as string, kind: row.kind as string, revision: revision(row.revision),
     savedAt: row.saved_at as string, ...(row.month ? { month: row.month as string } : {}),
@@ -145,25 +138,20 @@ export async function listPlannerBackups() {
 
 export async function readPlannerBackup(id: string) {
   if (!/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(id)) throw new PlannerCloudError('Geçerli bir yedek seçin.', 422)
-  const { data, error } = await client().from('duty_planner_history').select('state,revision').eq('id', id).maybeSingle()
-  if (error) fail(error)
+  const data = await dutyRpc<{ state: unknown; revision: unknown } | null>('read_duty_planner_history', { p_id: id })
   if (!data) throw new PlannerCloudError('Yedek bulunamadı.', 404)
   return { state: checkPlannerState(data.state), revision: revision(data.revision) }
 }
 
 export async function readPublishedPortal() {
-  const { data, error } = await client().from(REMOTE_STATE_TABLE).select('payload,updated_at').eq('id', REMOTE_STATE_ROW_ID).maybeSingle()
-  if (error) fail(error)
-  if (!data?.payload?.plannerState || typeof data.updated_at !== 'string') throw new PlannerCloudError('Asistan sisteminin güncel listesi okunamadı.', 503)
-  return { payload: data.payload as PublishedPortalPayload, updatedAt: data.updated_at }
+  const data = await readPortalState<PublishedPortalPayload>(getPersonalToken())
+  if (!data?.payload?.plannerState) throw new PlannerCloudError('Asistan sisteminin güncel listesi okunamadı.', 503)
+  return data
 }
 
 export async function readPlannerRoomChanges(month: string) {
-  const { data, error } = await client().from('duty_planner_room_changes')
-    .select('id,publication_month,date,duty_date,name,location_id,site,room_before,day_after,invalidated_at,restored_at')
-    .eq('publication_month', month).is('invalidated_at', null).is('restored_at', null)
-  if (error) fail(error)
-  return (data ?? []).map(row => ({ id: row.id as string, month: row.publication_month as string,
+  const data = await dutyRpc<Array<Record<string, unknown>>>('read_duty_planner_room_changes', { p_month: month })
+  return (data ?? []).filter(row => !row.invalidated_at && !row.restored_at).map(row => ({ id: row.id as string, month: row.publication_month as string,
     date: row.date as string, dutyDate: row.duty_date as string, name: row.name as string,
     locationId: row.location_id as string, site: row.site as string,
     roomBefore: row.room_before as string[], dayAfter: row.day_after as Record<string, string[]>,
@@ -175,14 +163,13 @@ export async function publishPlanner(input: {
   month: string; revision: number; portalRevision: string; monthRoster: Record<string, PublishedDuty[]>; restoreRoomChangeIds?: string[]
 }): Promise<PlannerPublication> {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month)) throw new PlannerCloudError('Geçerli bir ay seçin.', 422)
-  const { data, error } = await client().rpc('publish_duty_planner_v2', {
+  const data = await dutyRpc<PlannerPublication>('portal_publish_duty_planner_v2', {
     p_month: input.month,
     p_draft_revision: revision(input.revision),
     p_portal_revision: input.portalRevision,
     p_month_duties: input.monthRoster,
     p_restore_ids: input.restoreRoomChangeIds ?? [],
   })
-  if (error) fail(error)
   if (!data?.payload?.plannerState || typeof data.portalRevision !== 'string' || typeof data.publishedAt !== 'string') throw new PlannerCloudError('Yayın sonucu doğrulanamadı. Güncel listeyi tekrar açın.', 503)
   return data as PlannerPublication
 }

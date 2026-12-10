@@ -1,10 +1,9 @@
 import { isSupabaseConfigured, supabase } from '../supabase'
+import { portalRpc } from '../access/client'
 import { ASSET_TYPES, libraryRow, normalizeRichBlock, parseLibraryRow, validateLibraryEntry, validAssetPath, type LibraryEntry } from './model'
 
 import { validateAsset } from './assetValidation'
 
-const TABLE = 'portal_library_items'
-const BUCKET = 'portal-library'
 export const libraryIsLocal = !isSupabaseConfigured
 export const CONFLICT_MESSAGE = 'Bu içerik başka bir oturumda değişti. Düzenlemen korundu; listeyi yenileyip güncel içerikle karşılaştır.'
 
@@ -43,22 +42,14 @@ async function localAssetWrite(path: string, file?: File): Promise<void> {
   })
 }
 
-function readableError(error: { code?: string; message?: string }): Error {
-  if (error.code === '42P01' || error.code === 'PGRST205') return new Error('İçerik deposu henüz kurulmamış. Yönetici için kütüphane kurulumu gerekli.')
-  if (error.code === '42501') return new Error('Bu işlem için yetkili yönetici oturumu gerekli.')
-  return new Error('İçerik kaydına ulaşılamadı. Bağlantını ve yönetici oturumunu kontrol edip yeniden dene.')
-}
 
 export async function listLibraryEntries(admin: boolean): Promise<LibraryEntry[]> {
   if (!supabase) {
     const entries = (await localRead<LibraryEntry[]>('entries')).map((entry): LibraryEntry => ({ ...entry, kind: 'reference' }))
     return admin ? entries : entries.filter((entry) => entry.published && !entry.archivedAt)
   }
-  let query = supabase.from(TABLE).select('*').order('updated_at', { ascending: false }).limit(500)
-  if (!admin) query = query.eq('is_published', true).is('archived_at', null)
-  const { data, error } = await query
-  if (error) throw readableError(error)
-  return (data ?? []).map(parseLibraryRow)
+  const data = await portalRpc<Record<string, unknown>[]>('portal_library_list', {})
+  return data.map(parseLibraryRow)
 }
 
 export async function saveLibraryEntry(entry: LibraryEntry): Promise<LibraryEntry> {
@@ -84,12 +75,7 @@ export async function saveLibraryEntry(entry: LibraryEntry): Promise<LibraryEntr
       transaction.onerror = () => { database.close(); reject(new Error('İçerik kaydedilemedi. Cihazın depolama alanını kontrol et.')) }
     })
   }
-  const query = entry.updatedAt
-    ? supabase.from(TABLE).update(libraryRow(entry)).eq('id', entry.id).eq('updated_at', entry.updatedAt)
-    : supabase.from(TABLE).insert(libraryRow(entry))
-  const { data, error } = await query.select('*').maybeSingle()
-  if (error) throw readableError(error)
-  if (!data) throw new Error(CONFLICT_MESSAGE)
+  const data = await portalRpc<Record<string, unknown>>('portal_library_save', { p_entry: libraryRow(entry), p_expected: entry.updatedAt || null })
   return parseLibraryRow(data)
 }
 
@@ -99,8 +85,11 @@ export async function uploadLibraryAsset(entryId: string, file: File): Promise<s
   if (!validAssetPath(path)) throw new Error('Dosya yolu geçersiz.')
   if (!supabase) await localAssetWrite(path, file)
   else {
-    const { error } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false })
-    if (error) throw new Error('Dosya yüklenemedi. Bağlantıyı, dosya deposunu ve yönetici oturumunu kontrol et.')
+    const bytes = new Uint8Array(await file.arrayBuffer()); let binary = ''
+    for (let offset = 0; offset < bytes.length; offset += 32768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768))
+    const data = await assetRequest({ action: 'upload', entryId, base64: btoa(binary) })
+    if (typeof data.path !== 'string' || !validAssetPath(data.path)) throw new Error('Dosya yolu doğrulanamadı.')
+    return data.path
   }
   return path
 }
@@ -108,10 +97,8 @@ export async function uploadLibraryAsset(entryId: string, file: File): Promise<s
 export async function removeNewLibraryAssets(paths: string[]): Promise<void> {
   if (!paths.length) return
   if (!supabase) await Promise.all(paths.map((path) => localAssetWrite(path)))
-  else {
-    const { error } = await supabase.storage.from(BUCKET).remove(paths)
-    if (error) throw new Error('Kaydedilmeyen dosyalar temizlenemedi.')
-  }
+  // Remote uploads stay private until referenced. Do not delete files after ambiguous network results.
+
 }
 
 export async function getLibraryAssetUrl(path: string): Promise<{ url: string; release: () => void }> {
@@ -122,7 +109,21 @@ export async function getLibraryAssetUrl(path: string): Promise<{ url: string; r
     const url = URL.createObjectURL(file)
     return { url, release: () => URL.revokeObjectURL(url) }
   }
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 3600)
-  if (error || !data?.signedUrl) throw new Error('Dosya açılamadı. Yeniden dene.')
-  return { url: data.signedUrl, release: () => {} }
+  const data = await assetRequest({ action: 'read', path })
+  if (typeof data.url !== 'string') throw new Error('Dosya açılamadı. Yeniden dene.')
+  return { url: data.url, release: () => {} }
+}
+
+async function assetRequest(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (!supabase) throw new Error('Çevrimiçi bağlantı gerekli.')
+  const { data, error } = await supabase.functions.invoke('library-assets', { body })
+  if (data?.error) throw new Error(String(data.error))
+  if (error) {
+    if (error.context instanceof Response) {
+      const failure = await error.context.json().catch(() => null)
+      if (failure?.error) throw new Error(String(failure.error))
+    }
+    throw new Error('Dosyaya ulaşılamadı. Bağlantını ve oturumunu kontrol et.')
+  }
+  return data as Record<string, unknown>
 }
