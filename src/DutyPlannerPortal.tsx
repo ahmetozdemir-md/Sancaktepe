@@ -19,6 +19,7 @@ import {
 } from './month-publication.js'
 import { validateState } from '../public/nobet-planlayici/state-schema.js'
 import { auditMonth } from '../public/nobet-planlayici/domain.js'
+import portalMark from './assets/portal-mark.png'
 import './DutyPlannerPortal.css'
 
 const CHANNEL = 'nobet-planner-v1'
@@ -231,11 +232,21 @@ export default function DutyPlannerPortal({ onClose, onPublished }: Props) {
   return (
     <section className="duty-portal" aria-label="Çevrimiçi nöbet planlayıcı">
       <header className="duty-portal-toolbar">
-        <button type="button" className="duty-portal-back" onClick={close}>← Çalışma listesine dön</button>
-        <div className="duty-portal-status">
-          <strong>Nöbet planlayıcı</strong>
-          <span>{frameStatus.busy ? 'İşlem sürüyor…' : frameStatus.dirty ? 'Kaydedilmeyen değişiklikler var' : 'Çevrimiçi taslak'}</span>
+        <div className="duty-portal-brand">
+          <img className="duty-portal-mark" src={portalMark} width="44" height="44" alt="" />
+          <div className="duty-portal-brand-copy">
+            <h2>Nöbet planlayıcı</h2>
+            <div className={`duty-portal-status${frameStatus.busy || frameStatus.dirty ? ' is-pending' : ''}`}>
+              <i aria-hidden="true" />
+              <span>{frameStatus.busy ? 'İşlem sürüyor…' : frameStatus.dirty ? 'Kaydedilmeyen değişiklikler var' : 'Çevrimiçi taslak'}</span>
+            </div>
+          </div>
         </div>
+        <button type="button" className="duty-portal-back" aria-label="Çalışma listesine dön" onClick={close}>
+          <span className="duty-portal-back-arrow" aria-hidden="true">←</span>
+          <span className="duty-portal-back-label">Çalışma listesine dön</span>
+          <span className="duty-portal-back-short" aria-hidden="true">Geri dön</span>
+        </button>
         {notice ? <p className="duty-portal-notice" role="status">{notice}</p> : null}
       </header>
       <iframe ref={iframeRef} className="duty-portal-frame" src="/nobet-planlayici/index.html" title="Nöbet planlayıcı" />
