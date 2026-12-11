@@ -4,7 +4,7 @@ import {validateState} from './state-schema.js';
 import {renderManagement,handleManagement,updateTargetPreview,handleCapabilityChange,updateCapabilityControls} from './management.js';
 import {downloadFile,rosterCSV,summaryCSV} from './exporters.js';
 import {openShareView} from './sharing.js';
-import {removeMonth} from './months.js';
+import {removeMonth,hasPortalDutyPreferences,managedMonthMessage} from './months.js';
 import {dayNotes} from './day-notes.js';
 import {enhanceDateInputs} from './calendar-ui.js';
 import {targetFinishedForDate,restorePlannerLocation,candidateNameMatches,searchCellAvailability} from './planner-ui.js';
@@ -196,7 +196,7 @@ function render(){
  document.querySelector('.content').scrollTop=pendingLocationScroll?.contentScroll??scroll;if(document.querySelector('.plan-table'))document.querySelector('.plan-table').scrollTop=pendingLocationScroll?.tableScroll??tableScroll;if(document.querySelector('.candidate-scroll'))document.querySelector('.candidate-scroll').scrollTop=pendingLocationScroll?.candidateScroll??candidateScroll;pendingLocationScroll=null;updateSave();updateSearchHighlights();rememberLocation();
 }
 function renderEmptyWorkspace(){return `<section class="panel empty-workspace"><div class="empty-workspace-icon">▦</div><h2>Henüz aylık liste yok</h2><p>Bir ay ekleyerek nöbet planlamaya başlayabilirsin.<br>Asistanlar, hedefler, izinler ve istekler kayıtlı duruyor.</p><button class="btn primary" data-action="new-month">+ Aylık liste ekle</button><p class="form-help">Az önce sildiğin listeyi üstteki Geri al düğmesiyle geri getirebilirsin.</p></section>`}
-function deleteMonth(m){if(!Object.hasOwn(state.months,m))return;const count=state.assignments.filter(a=>a.date.startsWith(`${m}-`)).length;dialog({title:`${monthLabel(m)} listesi silinsin mi?`,confirmLabel:'Ayı ve nöbetlerini sil',body:`<p><strong>${e(monthLabel(m))}</strong> aylık listesi${count?` ve bu aydaki <strong>${count} nöbet</strong>`:''} kaldırılacak.</p><p>Asistanlar, hedefler, izinler, istekler ve rotasyonlar kayıtlı kalır. İşlemi <strong>Geri al</strong> düğmesiyle geri çevirebilirsin.</p>`,onConfirm:()=>commit(st=>removeMonth(st,m),`${monthLabel(m)} listesi silindi · Geri al ile geri getirebilirsin`)})}
+function deleteMonth(m){if(!Object.hasOwn(state.months,m))return;if(hasPortalDutyPreferences(state,m)){dialog({title:'Bu ay onaylı isteklere bağlı',body:`<p>${e(managedMonthMessage)}</p>`,confirmLabel:'Anladım',hideCancel:true});return}const count=state.assignments.filter(a=>a.date.startsWith(`${m}-`)).length;dialog({title:`${monthLabel(m)} listesi silinsin mi?`,confirmLabel:'Ayı ve nöbetlerini sil',body:`<p><strong>${e(monthLabel(m))}</strong> aylık listesi${count?` ve bu aydaki <strong>${count} nöbet</strong>`:''} kaldırılacak.</p><p>Asistanlar, hedefler, izinler, istekler ve rotasyonlar kayıtlı kalır. İşlemi <strong>Geri al</strong> düğmesiyle geri çevirebilirsin.</p>`,onConfirm:()=>commit(st=>removeMonth(st,m),`${monthLabel(m)} listesi silindi · Geri al ile geri getirebilirsin`)})}
 function clearPlanDialog(){
  if(conflict)return;
  const keepPlan=planMonthClear(state,month),allPlan=planMonthClear(state,month,{includeRequests:true});

@@ -6,7 +6,7 @@ import { planAutoWeekend } from './weekend-pair.js';
 import { capabilitiesFor, groupCapabilitiesFor, normalizeCapabilities, getPlanningSettings } from './capabilities.js';
 import { buildRequestPrompt } from './request-prompt.js';
 import { comparePeopleBySeniority, sortPeopleBySeniority } from './person-order.js';
-import { personGroupId, personRosterEnabled } from './person-history.js';
+import { personGroupId, personRosterEnabled, personDutyActive, groupActiveInMonth } from './person-history.js';
 import { POST_CALL_UNIT, POST_CALL_OPTION, isPostCallRotation, isPostCallUnit, rotationLabel } from './rotations.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
@@ -465,8 +465,13 @@ function togetherRequestDialog(ctx, existing = null) {
       if (!isDate(start) || !isDate(end) || end < start) return fail(ctx, 'Sıralı, geçerli başlangıç ve bitiş tarihleri seçin.');
       for (const id of personIds) {
         const person = ctx.state.people.find(item => item.id === id);
-        const group = person && ctx.state.groups.find(item => item.id === person.groupId);
-        if (!person || !group || person.from > start || person.until && person.until <= end || group.from > start.slice(0, 7) || group.until && group.until <= end.slice(0, 7)) return fail(ctx, `${personName(ctx.state, id)} seçilen tarih aralığının tamamında aktif değil.`);
+        for (let first = start; first <= end;) {
+          const month = first.slice(0, 7), monthEnd = daysInMonth(month).at(-1), last = end < monthEnd ? end : monthEnd;
+          const group = person && ctx.state.groups.find(item => item.id === personGroupId(person, month));
+          if (!personDutyActive(person, first) || !personDutyActive(person, last) || !groupActiveInMonth(ctx.state, group, month)) return fail(ctx, `${personName(ctx.state, id)} seçilen tarih aralığının tamamında aktif değil.`);
+          if (last === end) break;
+          first = addDays(last, 1);
+        }
       }
       const record = { id: existing?.id ?? uid(), kind: 'together', personId: personIds[0], personIds, start, end, note };
       if (duplicateOf(ctx.state.requests.filter(item => item.id !== existing?.id), record)) return fail(ctx, 'Aynı birlikte istek kaydı zaten mevcut.');

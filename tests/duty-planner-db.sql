@@ -138,7 +138,10 @@ begin
   perform pg_temp.assert_that((select revision=102 from public.duty_planner_state),'invalid shape cannot alter saved draft');
   execute 'reset role';
 
-  update public.portal_state set payload=v_portal,updated_at=v_portal_stamp where id=1;
+  -- Registry and daily-eligibility triggers canonicalize the fixture on write.
+  -- Compare rejected publications with the actual stored baseline, not its pre-trigger input.
+  update public.portal_state set payload=v_portal,updated_at=v_portal_stamp where id=1
+    returning payload,updated_at into v_portal,v_portal_stamp;
   select count(*) into v_portal_history from public.portal_state_history;
   execute 'set local role authenticated';
   begin

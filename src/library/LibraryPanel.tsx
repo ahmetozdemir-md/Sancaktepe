@@ -13,12 +13,13 @@ const FAVORITES_KEY = 'klinik-atlas-library-favorites-v1'
 interface Props {
   admin?: boolean; access?: 'reader' | 'editor' | 'admin'; active?: boolean
   onBusyChange?: (busy: boolean) => void; openRevisionId?: string
+  onDirtyChange?: (dirty: boolean) => void
   /** Retained temporarily for old caller compatibility; no shared contributor login is rendered. */
   contributorIdentity?: unknown
 }
 const notifyRequests = () => window.dispatchEvent(new Event('portal-requests-changed'))
 
-export default function LibraryPanel({ admin: legacyAdmin = false, access, active = true, onBusyChange, openRevisionId }: Props) {
+export default function LibraryPanel({ admin: legacyAdmin = false, access, active = true, onBusyChange, onDirtyChange, openRevisionId }: Props) {
   const level = access ?? (legacyAdmin ? 'admin' : 'reader')
   const admin = level === 'admin', canEdit = level !== 'reader'
   const [entries, setEntries] = useState<LibraryEntry[]>([])
@@ -37,7 +38,10 @@ export default function LibraryPanel({ admin: legacyAdmin = false, access, activ
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [editing, setEditing] = useState<LibraryEntry | null>(null)
   const [editingRevision, setEditingRevision] = useState<LibraryRevision | null>(null)
+  const [reviewNote, setReviewNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const reviewQueueDirty = useRef(false)
+  const onReviewQueueDirtyChange = useCallback((dirty: boolean) => { reviewQueueDirty.current = dirty; onDirtyChange?.(dirty) }, [onDirtyChange])
   const operationLock = useRef(false), requestNumber = useRef(0), lastOpened = useRef<string | null>(null)
   const detailHeading = useRef<HTMLHeadingElement>(null)
   const refresh = useCallback(async () => {
@@ -63,6 +67,8 @@ export default function LibraryPanel({ admin: legacyAdmin = false, access, activ
     else if (lastOpened.current) document.getElementById(`library-open-${lastOpened.current}`)?.focus()
   }, [selected, selectedSection])
   useEffect(() => { if (openRevisionId) { setSelected(null); setSelectedSection(null) } }, [openRevisionId])
+  useEffect(() => { if (!editing) onDirtyChange?.(false) }, [editing, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
   const favorite = (id: string) => setFavorites(previous => {
     const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id)
     try { localStorage.setItem(FAVORITES_KEY, JSON.stringify([...next])) } catch { /* Device-only preference. */ }
@@ -82,7 +88,7 @@ export default function LibraryPanel({ admin: legacyAdmin = false, access, activ
     }
     const proposed = { ...entry, blocks }
     if (editingRevision && admin) {
-      await reviewLibraryRevision(editingRevision.id, 'approve', proposed)
+      await reviewLibraryRevision(editingRevision.id, 'approve', proposed, reviewNote)
       setNotice('Düzenleme onaylandı ve yayınlandı.')
     } else if (admin) {
       const saved = await saveLibraryEntry(proposed)
@@ -117,17 +123,18 @@ export default function LibraryPanel({ admin: legacyAdmin = false, access, activ
       notifyRequests(); await refresh(); setSelected(null)
     }) } catch (failure) { setError(failure instanceof Error ? failure.message : 'İşlem tamamlanamadı.') }
   }
-  const startEdit = (entry: LibraryEntry) => { setEditingRevision(null); setEditing(entry); setNotice('') }
+  const confirmLeaveReviewQueue = () => !reviewQueueDirty.current || window.confirm('Kaydedilmemiş inceleme notu var. Not silinerek devam edilsin mi?')
+  const startEdit = (entry: LibraryEntry) => { if (!confirmLeaveReviewQueue()) return; setEditingRevision(null); setEditing(entry); setNotice('') }
   const visible = filterLibrary(entries, { query: '', category: 'all', favorites, onlyFavorites, admin, status })
   const current = entries.find(entry => entry.id === selected && (admin || (entry.published && !entry.archivedAt)))
-  if (editing) return <Suspense fallback={<section className="card" role="status">Rehber editörü açılıyor…</section>}><LibraryEditor key={editingRevision?.id ?? editing.id} initial={editing} onClose={() => { setEditing(null); setEditingRevision(null) }} onSave={save} busy={busy} contributionMode={!admin} reviewMode={!!editingRevision} /></Suspense>
+  if (editing) return <Suspense fallback={<section className="card" role="status">Rehber editörü açılıyor…</section>}><LibraryEditor key={editingRevision?.id ?? editing.id} initial={editing} onClose={() => { setEditing(null); setEditingRevision(null) }} onSave={save} busy={busy} contributionMode={!admin} reviewMode={!!editingRevision} reviewNote={reviewNote} onReviewNoteChange={setReviewNote} onDirtyChange={onDirtyChange} /></Suspense>
   if (current) return <section className="card library-detail">
     <div className="library-detail-toolbar"><button type="button" className="ghost-button" onClick={() => { if (selectedSection) setExpanded(previous => new Set(previous).add(current.id)); setSelected(null); setSelectedSection(null) }}>← {selectedSection ? `${current.title} alt konularına dön` : 'Tüm başlıklar'}</button><div>{canEdit && !current.archivedAt ? <button type="button" className="secondary" onClick={() => startEdit(current)}>Düzenle</button> : null}<button type="button" className="ghost-button" aria-pressed={favorites.has(current.id)} onClick={() => favorite(current.id)}>{favorites.has(current.id) ? '★ Yıldızlı' : '☆ Yıldızla'}</button></div></div>
     <div className="library-detail-head"><h2 ref={detailHeading} tabIndex={-1}>{current.title}</h2>{current.summary ? <p>{current.summary}</p> : null}<small>Son güncelleme: {formatDate(current.updatedAt)}</small></div><LibraryContent entry={current} sectionId={selectedSection} />
   </section>
   return <div className="library-workspace">
     {notice ? <p className="notice success" role="status">{notice}</p> : null}{error ? <p className="notice warning" role="alert">{error}</p> : null}
-    {canEdit && !libraryIsLocal ? <LibraryReviewQueue revisions={revisions} canReview={admin} busy={busy} openRevisionId={openRevisionId} onReview={review} onCancel={cancel} onEdit={revision => { setEditingRevision(revision); setEditing(revision.proposed) }} /> : null}
+    {canEdit && !libraryIsLocal ? <LibraryReviewQueue revisions={revisions} canReview={admin} busy={busy} openRevisionId={openRevisionId} onReview={review} onCancel={cancel} onEdit={(revision, note) => { setEditingRevision(revision); setReviewNote(note); setEditing(revision.proposed) }} onDirtyChange={onReviewQueueDirtyChange} /> : null}
     <section className="card library-directory" aria-labelledby="library-directory-title">
       <header className="library-section-heading"><div><p className="eyebrow">KLİNİK BAŞVURU</p><h2 id="library-directory-title">Rehberler</h2><p>{admin ? 'Rehberleri düzenle, gönderilen değişiklikleri incele ve yayınla.' : canEdit ? 'Rehber ekle veya düzenle; değişikliklerini yönetici onayına gönder.' : 'İhtiyacın olan bilgiye başlıktan veya alt konudan ulaş.'}</p></div>{canEdit ? <button type="button" onClick={() => startEdit(newLibraryEntry())}>+ Yeni Rehber</button> : null}</header>
       {libraryIsLocal ? <p className="hint-text library-local-note">Yerel önizleme · İçerikler ve dosyalar yalnız bu cihazda saklanır.</p> : null}
@@ -136,7 +143,7 @@ export default function LibraryPanel({ admin: legacyAdmin = false, access, activ
       {visible.length ? <LibraryDirectory entries={visible} admin={canEdit} proposalMode={!admin} busy={busy} favorites={favorites} expanded={expanded}
         onExpand={id => setExpanded(previous => { const next = new Set(previous); if (next.has(id)) next.delete(id); else next.add(id); return next })}
         onFavorite={favorite} onEdit={startEdit} onArchive={(entry, restore) => void archive(entry, restore)}
-        onOpen={(entry, sectionId) => { lastOpened.current = entry.id; setSelectedSection(sectionId ?? null); setSelected(entry.id) }} /> : null}
+        onOpen={(entry, sectionId) => { if (!confirmLeaveReviewQueue()) return; lastOpened.current = entry.id; setSelectedSection(sectionId ?? null); setSelected(entry.id) }} /> : null}
     </section>
   </div>
 }

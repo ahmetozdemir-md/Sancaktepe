@@ -1,4 +1,4 @@
--- Run after 010_secure_portal_reads.sql. Synthetic token rows and all changes roll back.
+-- Run after 016_personal_accounts.sql. Synthetic token rows and all changes roll back.
 begin;
 create function pg_temp.portal_read_assert(ok boolean, message text) returns void language plpgsql as $$
 begin
@@ -24,8 +24,8 @@ select encode(extensions.digest(repeat('d',64),'sha256'),'hex'),password_version
 do $$ begin perform set_config('request.jwt.claim.sub','',true); end $$;
 set local role anon;
 do $$ begin
-  begin perform count(*) from public.portal_state; raise exception 'Anonymous table read was allowed'; exception when insufficient_privilege then perform pg_temp.portal_read_assert(true,'unauthorized access rejected'); end;
-  perform pg_temp.portal_read_assert(not has_table_privilege('anon','public.portal_state','SELECT'),'anon has no raw table read grant');
+  perform pg_temp.portal_read_assert((select count(*)=0 from public.portal_state),'anonymous raw table read exposes no rows under RLS');
+  perform pg_temp.portal_read_assert(has_table_privilege('anon','public.portal_state','SELECT'),'personal full-permission tokens retain the anon-role table grant guarded by RLS');
   begin perform public.read_portal_state(); raise exception 'Anonymous read without login was allowed'; exception when insufficient_privilege then perform pg_temp.portal_read_assert(true,'unauthorized access rejected'); end;
   begin perform public.read_portal_revision(); raise exception 'Anonymous version read without login was allowed'; exception when insufficient_privilege then perform pg_temp.portal_read_assert(true,'unauthorized access rejected'); end;
   begin perform public.read_portal_state('bad-token'); raise exception 'Malformed token was allowed'; exception when insufficient_privilege then perform pg_temp.portal_read_assert(true,'unauthorized access rejected'); end;

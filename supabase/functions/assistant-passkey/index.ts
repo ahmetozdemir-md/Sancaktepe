@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.105.1'
+import { isSessionUnexpired, readPasskeyRequest } from './accessGuards.mjs'
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -97,7 +98,7 @@ function bytesToBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/u, '')
 }
 
-function base64UrlToBytes(value: string): Uint8Array {
+function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   const normalized = value.replace(/-/g, '+').replace(/_/g, '/')
   const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=')
   const binary = atob(padded)
@@ -143,12 +144,12 @@ async function validateAccessToken(accessToken: string): Promise<{
   const passwordVersion = await currentPasswordVersion()
   const { data, error } = await admin
     .from('assistant_access_sessions')
-    .select('password_version')
+    .select('password_version, expires_at')
     .eq('token_hash', tokenHash)
     .eq('password_version', passwordVersion)
     .maybeSingle()
 
-  if (error || !data) {
+  if (error || !data || !isSessionUnexpired(data.expires_at)) {
     throw new Error('invalid-access-token')
   }
 
@@ -420,8 +421,14 @@ Deno.serve(async (request) => {
   }
 
   try {
+    const forwarded = request.headers.get('x-forwarded-for')?.split(',').map(value => value.trim()).filter(Boolean)
+    const address = request.headers.get('x-real-ip') || forwarded?.at(-1) || 'unknown'
+    const ipHash = await sha256Hex(`${serviceRoleKey}:passkey:${address}`)
+    const { data: allowed, error: limitError } = await admin.rpc('portal_passkey_gate', { p_ip_hash: ipHash })
+    if (limitError) return jsonResponse(origin, { error: 'passkey-service-error' }, 503)
+    if (allowed !== true) return jsonResponse(origin, { error: 'rate-limited' }, 429)
+    const body = (await readPasskeyRequest(request)) as PasskeyRequestBody
     await pruneChallenges()
-    const body = (await request.json()) as PasskeyRequestBody
 
     switch (body.action) {
       case 'register-options':
@@ -469,6 +476,7 @@ Deno.serve(async (request) => {
     }
   } catch (error) {
     const code = error instanceof Error ? error.message : 'passkey-error'
+    if (code === 'request-too-large') return jsonResponse(origin, { error: code }, 413)
     const knownClientErrors = new Set([
       'invalid-access-token',
       'invalid-challenge',

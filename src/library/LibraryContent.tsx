@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { libraryExternalUrl, externalLinkHost, librarySections, tableColorStyle, type LibraryBlock, type LibraryEntry } from './model'
+import { libraryExternalUrl, externalLinkHost, librarySections, safeSourceUrl, tableColorStyle, type LibraryBlock, type LibraryEntry } from './model'
 import RichTextView from './RichTextView'
 import { getLibraryAssetUrl } from './repository'
 
@@ -48,6 +48,7 @@ export default function LibraryContent({ entry, files = new Map(), sectionId }: 
   const sections = librarySections(entry.blocks)
   const selectedSection = sections.find((section) => section.id === sectionId && sectionId)
   const blocks = selectedSection ? selectedSection.blocks : entry.blocks
+  const sourceUrl = safeSourceUrl(entry.sourceUrl) || ''
   return <div className="library-content">
     {selectedSection ? <h3 className="library-subtopic-title">{selectedSection.title}</h3> : null}
     {blocks.map((block) => {
@@ -59,6 +60,6 @@ export default function LibraryContent({ entry, files = new Map(), sectionId }: 
       </div>
       return <AssetView key={block.id} block={block} file={files.get(block.id)} />
     })}
-    {entry.sourceLabel || entry.sourceUrl ? <footer className="library-source"><span>Kaynak</span>{entry.sourceUrl ? <a href={entry.sourceUrl} target="_blank" rel="noopener noreferrer">{entry.sourceLabel || 'Kaynağı aç'} ↗</a> : <p>{entry.sourceLabel}</p>}</footer> : null}
+    {entry.sourceLabel || sourceUrl ? <footer className="library-source"><span>Kaynak</span>{sourceUrl ? <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{entry.sourceLabel || 'Kaynağı aç'} ↗</a> : <p>{entry.sourceLabel}</p>}</footer> : null}
   </div>
 }

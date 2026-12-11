@@ -1,3 +1,4 @@
+import { safeStorageGetItem, safeStorageSetItem, safeStorageRemoveItem } from './browserStorage'
 import BulkImportPanel from './BulkImportPanel'
 import LocationWeekdayFeatureEditor from './LocationWeekdayFeatureEditor'
 import { getLocationWeekdayFeature, sanitizeWeekdayFeatures, withLocationWeekdayFeatures } from './locationWeekdayFeatures'
@@ -56,7 +57,6 @@ import {
   VERIFY_ASSISTANT_ACCESS_RPC,
   isSupabaseConfigured,
   REMOTE_STATE_ROW_ID,
-  REMOTE_STATE_TABLE,
   supabase,
 } from './supabase'
 import WeeklyRotaExportView, {
@@ -2130,7 +2130,7 @@ function safeReadState(): PlannerState {
     return fallback
   }
 
-  const raw = localStorage.getItem(STORAGE_KEY)
+  const raw = safeStorageGetItem(STORAGE_KEY)
   if (!raw) {
     return fallback
   }
@@ -2166,7 +2166,7 @@ function safeReadUserBindings(): Record<string, string> {
     return {}
   }
 
-  const raw = localStorage.getItem(USER_BINDING_KEY)
+  const raw = safeStorageGetItem(USER_BINDING_KEY)
   if (!raw) {
     return {}
   }
@@ -2213,7 +2213,7 @@ function safeReadAdminLoginGuard(): AdminLoginGuardState {
       rememberedAdmin: false,
     }
   }
-  const raw = localStorage.getItem(ADMIN_LOGIN_GUARD_KEY)
+  const raw = safeStorageGetItem(ADMIN_LOGIN_GUARD_KEY)
   if (!raw) {
     return {
       failedAttempts: 0,
@@ -2237,7 +2237,7 @@ function safeReadAdminAuthEmail() {
   if (typeof window === 'undefined') {
     return ''
   }
-  return localStorage.getItem(ADMIN_AUTH_EMAIL_KEY) ?? ''
+  return safeStorageGetItem(ADMIN_AUTH_EMAIL_KEY) ?? ''
 }
 
 function getOrCreateAssistantAccessDeviceId(): string {
@@ -2245,7 +2245,7 @@ function getOrCreateAssistantAccessDeviceId(): string {
     return ''
   }
 
-  const storedDeviceId = localStorage.getItem(ASSISTANT_ACCESS_DEVICE_KEY)
+  const storedDeviceId = safeStorageGetItem(ASSISTANT_ACCESS_DEVICE_KEY)
   if (storedDeviceId) {
     return storedDeviceId
   }
@@ -2254,7 +2254,7 @@ function getOrCreateAssistantAccessDeviceId(): string {
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
-  localStorage.setItem(ASSISTANT_ACCESS_DEVICE_KEY, deviceId)
+  safeStorageSetItem(ASSISTANT_ACCESS_DEVICE_KEY, deviceId)
   return deviceId
 }
 
@@ -2262,7 +2262,7 @@ function safeReadAssistantAccessToken(): string {
   if (typeof window === 'undefined') {
     return ''
   }
-  return localStorage.getItem(ASSISTANT_ACCESS_TOKEN_KEY) ?? ''
+  return safeStorageGetItem(ASSISTANT_ACCESS_TOKEN_KEY) ?? ''
 }
 
 function storeAssistantAccessToken(token: string) {
@@ -2270,9 +2270,9 @@ function storeAssistantAccessToken(token: string) {
     return
   }
   if (token) {
-    localStorage.setItem(ASSISTANT_ACCESS_TOKEN_KEY, token)
+    safeStorageSetItem(ASSISTANT_ACCESS_TOKEN_KEY, token)
   } else {
-    localStorage.removeItem(ASSISTANT_ACCESS_TOKEN_KEY)
+    safeStorageRemoveItem(ASSISTANT_ACCESS_TOKEN_KEY)
   }
 }
 
@@ -2373,6 +2373,7 @@ function App() {
   const [openedSwapId, setOpenedSwapId] = useState<string | null>(null)
   const [openedDutyPreferenceId, setOpenedDutyPreferenceId] = useState<string | null>(null)
   const [notificationPageOpen, setNotificationPageOpen] = useState(false)
+  const [notificationNavigationNonce, setNotificationNavigationNonce] = useState(0)
   const personalReady = Boolean(personalActor && !personalActor.must_change_password)
   const canManageAll = session?.role === 'admin' || Boolean(personalReady && personalActor?.permissions.full)
   const canManageDaily = canManageAll || Boolean(personalReady && personalActor?.permissions.daily)
@@ -2422,9 +2423,16 @@ function App() {
   const bulkImportBusyRef = useRef(false)
   const [bulkRecordBusy, setBulkRecordBusy] = useState(false)
   const libraryBusyRef = useRef(false)
+  const libraryDirtyRef = useRef(false)
+  const requestEditorRefs = useRef({ swaps: { busy: false, dirty: false }, preferences: { busy: false, dirty: false } })
+  const onSwapBusyChange = useCallback((busy: boolean) => { requestEditorRefs.current.swaps.busy = busy }, [])
+  const onSwapDirtyChange = useCallback((dirty: boolean) => { requestEditorRefs.current.swaps.dirty = dirty }, [])
+  const onPreferenceBusyChange = useCallback((busy: boolean) => { requestEditorRefs.current.preferences.busy = busy }, [])
+  const onPreferenceDirtyChange = useCallback((dirty: boolean) => { requestEditorRefs.current.preferences.dirty = dirty }, [])
   const [libraryAdminOpened, setLibraryAdminOpened] = useState(false)
   const [mcqOpened, setMcqOpened] = useState(false)
   const onLibraryBusyChange = useCallback((busy: boolean) => { libraryBusyRef.current = busy }, [])
+  const onLibraryDirtyChange = useCallback((dirty: boolean) => { libraryDirtyRef.current = dirty }, [])
   useEffect(() => { latestDataRef.current = data }, [data])
   const [userBindings, setUserBindingsState] = useState<Record<string, string>>(() => safeReadUserBindings())
   const setUserBindings = useCallback<typeof setUserBindingsState>((update) => { portalEditVersionRef.current++; setUserBindingsState(update) }, [])
@@ -3038,6 +3046,15 @@ function App() {
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
   }, [])
 
+  const confirmLeaveRequestEditor = () => {
+    if (Object.values(requestEditorRefs.current).some(editor => editor.busy)) { showWarning('İstek kaydı devam ediyor; tamamlanmasını bekle.'); return false }
+    return !Object.values(requestEditorRefs.current).some(editor => editor.dirty) || window.confirm('İstek ekranında gönderilmemiş değişiklikler var. Kaydetmeden bu bölümden çıkılsın mı?')
+  }
+  const confirmLeaveLibrary = () => {
+    if (libraryBusyRef.current) { showWarning('İçerik kaydı devam ediyor; tamamlanmasını bekle.'); return false }
+    return !libraryDirtyRef.current || window.confirm('Rehberde kaydedilmemiş değişiklikler var. Kaydetmeden bu bölümden çıkılsın mı?')
+  }
+
   const openDutyPlanner = () => {
     if (!isSupabaseConfigured || !isSecureCloudWriteUnlocked || !canManageDuty) {
       showWarning('Çevrimiçi nöbet planlamak için güvenli admin girişi gerekli.')
@@ -3047,6 +3064,7 @@ function App() {
       showWarning('Önce çalışma listesindeki değişikliklerin kaydedilmesini bekle.')
       return
     }
+    if (!confirmLeaveLibrary() || !confirmLeaveRequestEditor()) return
     const url = new URL(window.location.href)
     url.searchParams.set('module', 'nobet')
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
@@ -3064,18 +3082,18 @@ function App() {
   }, [isTableLikeFullscreenOpen])
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+    safeStorageSetItem(STORAGE_KEY, JSON.stringify(data))
   }, [data])
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem(USER_BINDING_KEY, JSON.stringify(userBindings))
+      safeStorageSetItem(USER_BINDING_KEY, JSON.stringify(userBindings))
     }
   }, [userBindings])
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem(ADMIN_LOGIN_GUARD_KEY, JSON.stringify(adminLoginGuard))
+      safeStorageSetItem(ADMIN_LOGIN_GUARD_KEY, JSON.stringify(adminLoginGuard))
     }
   }, [adminLoginGuard])
 
@@ -3085,9 +3103,9 @@ function App() {
     }
     const normalizedEmail = adminCloudAuthEmail.trim()
     if (normalizedEmail) {
-      localStorage.setItem(ADMIN_AUTH_EMAIL_KEY, normalizedEmail)
+      safeStorageSetItem(ADMIN_AUTH_EMAIL_KEY, normalizedEmail)
     } else {
-      localStorage.removeItem(ADMIN_AUTH_EMAIL_KEY)
+      safeStorageRemoveItem(ADMIN_AUTH_EMAIL_KEY)
     }
   }, [adminCloudAuthEmail])
 
@@ -3351,7 +3369,7 @@ function App() {
       return
     }
 
-    const lastUser = localStorage.getItem(LAST_ASSISTANT_USER_KEY)?.trim() ?? ''
+    const lastUser = safeStorageGetItem(LAST_ASSISTANT_USER_KEY)?.trim() ?? ''
     if (!lastUser) {
       return
     }
@@ -3936,7 +3954,7 @@ function App() {
     const lastCleanup =
       typeof window === 'undefined'
         ? 0
-        : Number(localStorage.getItem(LOGIN_EVENT_CLEANUP_KEY) ?? '0')
+        : Number(safeStorageGetItem(LOGIN_EVENT_CLEANUP_KEY) ?? '0')
     const shouldCleanup = !lastCleanup || now - lastCleanup > LOGIN_EVENT_CLEANUP_INTERVAL_MS
 
     if (shouldCleanup) {
@@ -3949,7 +3967,7 @@ function App() {
       if (cleanupError) {
         console.warn('Eski giriş kayıtları temizlenemedi:', cleanupError.message)
       } else if (typeof window !== 'undefined') {
-        localStorage.setItem(LOGIN_EVENT_CLEANUP_KEY, String(now))
+        safeStorageSetItem(LOGIN_EVENT_CLEANUP_KEY, String(now))
       }
     }
 
@@ -3994,7 +4012,7 @@ function App() {
       setPersonalActor(result.actor)
       setPersonalPin('')
       setSession({role:'assistant', username:account.id, assistantName:result.actor.name})
-      localStorage.setItem(LAST_ASSISTANT_USER_KEY, result.actor.name)
+      safeStorageSetItem(LAST_ASSISTANT_USER_KEY, result.actor.name)
       setObserverAssistant(result.actor.name)
       setAssistantAccessRemembered(false)
       setIsAdminCloudAuthVerified(false)
@@ -4010,7 +4028,7 @@ function App() {
   }
 
   const logout = () => {
-    if (libraryBusyRef.current) { showWarning('İçerik kaydı tamamlandıktan sonra çıkış yapabilirsin.'); return }
+    if (!confirmLeaveLibrary() || !confirmLeaveRequestEditor()) return
     if (bulkImportBusyRef.current) {
       showWarning('Toplu kayıt tamamlandıktan sonra çıkış yapabilirsin.')
       return
@@ -4054,13 +4072,14 @@ function App() {
     setNotice(null)
   }
 
-  const selectAdminSection = (section: AdminSection) => {
+  const selectAdminSection = (section: AdminSection, editorsConfirmed = false) => {
     if (libraryBusyRef.current) { showWarning('İçerik kaydı devam ediyor; tamamlanmasını bekle.'); return }
     if (bulkImportBusyRef.current) {
       showWarning('Toplu kayıt devam ediyor; tamamlanmasını bekle.')
       return
     }
     if (!canManageAll && !(section === 'library' && canManageLibrary) && !(section === 'planner' && canManageDaily) && !((section === 'duty' || section === 'dutyPreferences') && canManageDuty) && !(section === 'bulkImport' && canWritePlanning)) { showWarning('Bu bölüm için yetkin yok.'); return }
+    if (!editorsConfirmed && ((mode === 'observer' && !confirmLeaveLibrary()) || ((mode !== 'admin' || adminSection !== section) && !confirmLeaveRequestEditor()))) return
     if (section === 'library') setLibraryAdminOpened(true)
     if (section === 'mcq') setMcqOpened(true)
     setNotificationPageOpen(false)
@@ -4082,7 +4101,9 @@ function App() {
     setObserverAssistant(randomizedAssistants[0] ?? '')
   }
 
-  const selectObserverSection = (section: ObserverSection) => {
+  const selectObserverSection = (section: ObserverSection, editorsConfirmed = false) => {
+    if (bulkImportBusyRef.current) { showWarning('Toplu kayıt devam ediyor; tamamlanmasını bekle.'); return }
+    if (!editorsConfirmed && (mode === 'admin' || observerSection !== section) && (!confirmLeaveLibrary() || !confirmLeaveRequestEditor())) return
     setNotificationPageOpen(false)
     if (section === 'mcq') setMcqOpened(true)
     if (section === 'personWeek') {
@@ -4765,7 +4786,7 @@ function App() {
       showWarning('Geri yükleme için Supabase bağlantısı gerekli.')
       return
     }
-    if (!isSecureCloudWriteUnlocked) {
+    if (!isSecureCloudWriteUnlocked || !canManageAll) {
       showWarning('Yedek geri yüklemek için güvenli Supabase admin girişi gerekli.')
       return
     }
@@ -4799,90 +4820,59 @@ function App() {
         : fallback
     const restoredBindings = sanitizeUserBindings(backup.payload.userBindings)
     const restoredPayload = buildRemotePayload(restoredState, restoredBindings)
-    const nextUpdatedAt = new Date().toISOString()
-
+    if (cloudSavingRef.current || bulkImportBusyRef.current || cloudPayload !== cloudPayloadRef.current || ownersEditMode || Object.values(plannerEditModes).some(Boolean)) {
+      showWarning('Geri yüklemeden önce açık düzenlemeleri bitir ve kayıt işleminin tamamlanmasını bekle.')
+      return
+    }
     setIsBackupLoading(true)
-    const { data: remoteRow, error: remoteReadError } = await supabase
-      .from(REMOTE_STATE_TABLE)
-      .select('payload, updated_at')
-      .eq('id', REMOTE_STATE_ROW_ID)
-      .maybeSingle()
+    setIsCloudSaving(true)
+    bulkImportBusyRef.current = true
+    try {
+      let remoteRow: PortalCloudSnapshot<RemotePortalPayload> | null
+      try { remoteRow = await readPortalState<RemotePortalPayload>(getPersonalToken()) }
+      catch { setIsBackupLoading(false); showWarning('Geri yükleme durduruldu. Mevcut online veri okunamadı.'); return }
+      if (!remoteRow) { setIsBackupLoading(false); showWarning('Geri yükleme durduruldu. Mevcut online veri bulunamadı.'); return }
 
-    if (remoteReadError || !remoteRow) {
+      const remoteUpdatedAt = remoteRow.updatedAt
+      const knownRevision = cloudRevisionRef.current
+      if (knownRevision && remoteUpdatedAt && knownRevision !== remoteUpdatedAt) {
+        cloudCanWriteRef.current = false
+        setCloudState('error')
+        setCloudStateText(CLOUD_CONFLICT_TEXT)
+        setIsBackupLoading(false)
+        showWarning('Online veri bu ekrandan sonra değişmiş. Geri yükleme durduruldu; sayfayı yenileyip tekrar dene.')
+        return
+      }
+
+      const currentRemotePayload =
+        remoteRow.payload && typeof remoteRow.payload === 'object'
+          ? (remoteRow.payload as RemotePortalPayload)
+          : buildRemotePayload(data, userBindings)
+      const preRestoreBackup = await insertBackupSnapshot(`before-restore-${backup.id}`, currentRemotePayload)
+      if (!preRestoreBackup.ok) {
+        setIsBackupLoading(false)
+        showWarning(
+          preRestoreBackup.missingTable
+            ? 'Geri yükleme durduruldu. Önce Supabase SQL ekranında portal_state_history tablosunu kurmalısın.'
+            : 'Geri yükleme öncesi güvenlik yedeği alınamadı. İşlem durduruldu.',
+        )
+        return
+      }
+
+      try {
+        const saved = await savePortalState(restoredPayload, remoteUpdatedAt, `restore-${backup.id}`)
+        // Adopt the committed snapshot: server guards can retain current identity/eligibility fields.
+        applyPortalSnapshot(saved)
+      } catch (cause) {
+        setIsBackupLoading(false)
+        showWarning(`Yedek geri yüklenemedi: ${cause instanceof Error ? cause.message : 'Bulut kaydı doğrulanamadı.'}`)
+        return
+      }
+
       setIsBackupLoading(false)
-      showWarning('Geri yükleme durduruldu. Mevcut online veri okunamadı.')
-      return
-    }
-
-    const remoteUpdatedAt =
-      typeof remoteRow.updated_at === 'string' && remoteRow.updated_at ? remoteRow.updated_at : null
-    const knownRevision = cloudRevisionRef.current
-    if (knownRevision && remoteUpdatedAt && knownRevision !== remoteUpdatedAt) {
-      cloudCanWriteRef.current = false
-      setCloudState('error')
-      setCloudStateText(CLOUD_CONFLICT_TEXT)
-      setIsBackupLoading(false)
-      showWarning('Online veri bu ekrandan sonra değişmiş. Geri yükleme durduruldu; sayfayı yenileyip tekrar dene.')
-      return
-    }
-
-    const currentRemotePayload =
-      remoteRow.payload && typeof remoteRow.payload === 'object'
-        ? (remoteRow.payload as RemotePortalPayload)
-        : buildRemotePayload(data, userBindings)
-    const preRestoreBackup = await insertBackupSnapshot(`before-restore-${backup.id}`, currentRemotePayload)
-    if (!preRestoreBackup.ok) {
-      setIsBackupLoading(false)
-      showWarning(
-        preRestoreBackup.missingTable
-          ? 'Geri yükleme durduruldu. Önce Supabase SQL ekranında portal_state_history tablosunu kurmalısın.'
-          : 'Geri yükleme öncesi güvenlik yedeği alınamadı. İşlem durduruldu.',
-      )
-      return
-    }
-
-    const updateBase = supabase
-      .from(REMOTE_STATE_TABLE)
-      .update({
-        payload: restoredPayload,
-        updated_at: nextUpdatedAt,
-      })
-      .eq('id', REMOTE_STATE_ROW_ID)
-    const guardedUpdate = remoteUpdatedAt ? updateBase.eq('updated_at', remoteUpdatedAt) : updateBase
-    const { data: updatedRows, error } = await guardedUpdate.select('updated_at')
-
-    if (error) {
-      setIsBackupLoading(false)
-      showWarning('Yedek geri yüklenemedi. Bulut kaydı güncellenemedi.')
-      return
-    }
-
-    const restoredUpdatedAt =
-      Array.isArray(updatedRows) && typeof updatedRows[0]?.updated_at === 'string'
-        ? updatedRows[0].updated_at
-        : nextUpdatedAt
-
-    await supabase.from(REMOTE_STATE_HISTORY_TABLE).insert({
-      state_id: REMOTE_STATE_ROW_ID,
-      payload: restoredPayload,
-      saved_at: restoredUpdatedAt,
-      source: `restore-${backup.id}`,
-    })
-
-    const syncedPayload = JSON.stringify(restoredPayload)
-    cloudRawPayloadRef.current = structuredClone(restoredPayload)
-    cloudPayloadRef.current = syncedPayload
-    cloudRevisionRef.current = restoredUpdatedAt
-    cloudHydratedRef.current = true
-    cloudCanWriteRef.current = true
-    setData(restoredState)
-    setUserBindings(restoredBindings)
-    setCloudState('ready')
-    setCloudStateText(isCloudWriteEnabled ? 'Bulut kaydı aktif.' : CLOUD_READ_ONLY_TEXT)
-    setCloudLastSavedAt(restoredUpdatedAt)
-    setIsBackupLoading(false)
-    showSuccess('Seçilen yedek geri yüklendi.')
-    await refreshBackups()
+      showSuccess('Seçilen yedek geri yüklendi.')
+      await refreshBackups()
+    } finally { setIsBackupLoading(false); setIsCloudSaving(false); bulkImportBusyRef.current = false }
   }
 
   const saveOwnersMonth = async () => {
@@ -8022,9 +8012,12 @@ function App() {
 
       {notificationSessionKey ? <NotificationStartupDialog controller={notifications} onOpenInbox={() => { setNotificationPageOpen(true); window.scrollTo({ top: 0 }) }} /> : null}
       {notificationPageOpen && notificationSessionKey ? <NotificationPage controller={notifications} onBack={() => setNotificationPageOpen(false)} onOpenRequest={(kind, id) => {
-        if (kind === 'guide') { setOpenedRevisionId(id); selectAdminSection('library') }
-        else if (kind === 'duty_preference') { setOpenedDutyPreferenceId(id); if (canManageDuty) selectAdminSection('dutyPreferences'); else selectObserverSection('dutyPreferences') }
-        else { setOpenedSwapId(id); if (canManageAll) selectAdminSection('swaps'); else selectObserverSection('swaps') }
+        if (!confirmLeaveLibrary() || !confirmLeaveRequestEditor()) return
+        // A confirmed notification opens a fresh target, even for the same request.
+        setNotificationNavigationNonce(value => value + 1)
+        if (kind === 'guide') { setOpenedRevisionId(id); selectAdminSection('library', true) }
+        else if (kind === 'duty_preference') { setOpenedDutyPreferenceId(id); if (canManageDuty) selectAdminSection('dutyPreferences', true); else selectObserverSection('dutyPreferences', true) }
+        else { setOpenedSwapId(id); if (canManageAll) selectAdminSection('swaps', true); else selectObserverSection('swaps', true) }
       }} /> : null}
       <div className="portal-module-surface" hidden={notificationPageOpen && Boolean(notificationSessionKey)}>
       {mode === 'admin' && canManageAny ? (
@@ -8053,7 +8046,7 @@ function App() {
 
           {libraryAdminOpened ? <div hidden={adminSection !== 'library'}>
             <Suspense fallback={<section className="card" role="status">Rehberler yükleniyor…</section>}>
-              <LibraryPanel access={canManageAll ? 'admin' : 'editor'} openRevisionId={openedRevisionId} active={adminSection === 'library'} onBusyChange={onLibraryBusyChange} />
+              <LibraryPanel key={`admin-library-${notificationSessionKey}-${notificationNavigationNonce}`} access={canManageAll ? 'admin' : 'editor'} openRevisionId={openedRevisionId} active={adminSection === 'library'} onBusyChange={onLibraryBusyChange} onDirtyChange={onLibraryDirtyChange} />
             </Suspense>
           </div> : null}
 
@@ -9046,8 +9039,8 @@ function App() {
 
           {adminSection === 'permissions' && canManageAll ? <AccountManagement /> : null}
           {adminSection === 'sendNotification' && canManageAll ? <NotificationComposer /> : null}
-          {adminSection === 'swaps' && canManageAll ? <DutySwapPanel actorId={personalActor?.id} canApprove selectedRequestId={openedSwapId} onChanged={() => { setPortalRefreshNonce(value => value + 1); window.dispatchEvent(new Event('portal-requests-changed')) }} /> : null}
-          {adminSection === 'dutyPreferences' && canManageDuty ? <Suspense fallback={<section className="card" role="status">Nöbet istekleri yükleniyor…</section>}><DutyPreferencesPanel key={`manage-${notificationSessionKey}`} actorId={personalActor?.id} canManage mode="manage" selectedRequestId={openedDutyPreferenceId} onChanged={() => setPortalRefreshNonce(value => value + 1)} /></Suspense> : null}
+          {adminSection === 'swaps' && canManageAll ? <DutySwapPanel key={`swap-${notificationSessionKey}-${notificationNavigationNonce}`} onBusyChange={onSwapBusyChange} onDirtyChange={onSwapDirtyChange} actorId={personalActor?.id} canApprove selectedRequestId={openedSwapId} onChanged={() => { setPortalRefreshNonce(value => value + 1); window.dispatchEvent(new Event('portal-requests-changed')) }} /> : null}
+          {adminSection === 'dutyPreferences' && canManageDuty ? <Suspense fallback={<section className="card" role="status">Nöbet istekleri yükleniyor…</section>}><DutyPreferencesPanel key={`manage-${notificationSessionKey}-${notificationNavigationNonce}`} actorId={personalActor?.id} onBusyChange={onPreferenceBusyChange} onDirtyChange={onPreferenceDirtyChange} canManage mode="manage" selectedRequestId={openedDutyPreferenceId} onChanged={() => setPortalRefreshNonce(value => value + 1)} /></Suspense> : null}
           {adminSection === 'password' && canManageAll ? (
             <>
             <section className="card fade-up delay-5 assistant-password-admin-card">
@@ -9178,12 +9171,12 @@ function App() {
               {canManageAll ? <button type="button" className="secondary" onClick={() => selectAdminSection('permissions')}>Admin Paneli</button> : null}
             </div> : null}
           </section>
-          {observerSection === 'swaps' && personalActor ? <DutySwapPanel actorId={personalActor.id} canApprove={canManageAll} selectedRequestId={openedSwapId} onChanged={() => { setPortalRefreshNonce(value => value + 1); window.dispatchEvent(new Event('portal-requests-changed')) }} /> : null}
-          {observerSection === 'dutyPreferences' && personalActor ? <Suspense fallback={<section className="card" role="status">Nöbet istekleri yükleniyor…</section>}><DutyPreferencesPanel key={`self-${notificationSessionKey}`} actorId={personalActor.id} canManage={canManageDuty} mode="self" selectedRequestId={openedDutyPreferenceId} onChanged={() => setPortalRefreshNonce(value => value + 1)} /></Suspense> : null}
+          {observerSection === 'swaps' && personalActor ? <DutySwapPanel key={`swap-${notificationSessionKey}-${notificationNavigationNonce}`} onBusyChange={onSwapBusyChange} onDirtyChange={onSwapDirtyChange} actorId={personalActor.id} canApprove={canManageAll} selectedRequestId={openedSwapId} onChanged={() => { setPortalRefreshNonce(value => value + 1); window.dispatchEvent(new Event('portal-requests-changed')) }} /> : null}
+          {observerSection === 'dutyPreferences' && personalActor ? <Suspense fallback={<section className="card" role="status">Nöbet istekleri yükleniyor…</section>}><DutyPreferencesPanel key={`self-${notificationSessionKey}-${notificationNavigationNonce}`} actorId={personalActor.id} onBusyChange={onPreferenceBusyChange} onDirtyChange={onPreferenceDirtyChange} canManage={canManageDuty} mode="self" selectedRequestId={openedDutyPreferenceId} onChanged={() => setPortalRefreshNonce(value => value + 1)} /></Suspense> : null}
 
 
           {observerSection === 'library' ? <Suspense fallback={<section className="card" role="status">Rehberler yükleniyor…</section>}>
-            <LibraryPanel access={canManageAll ? 'admin' : 'reader'} onBusyChange={onLibraryBusyChange} />
+            <LibraryPanel key={`reader-library-${notificationSessionKey}-${notificationNavigationNonce}`} access={canManageAll ? 'admin' : 'reader'} onBusyChange={onLibraryBusyChange} onDirtyChange={onLibraryDirtyChange} />
           </Suspense> : null}
 
           {mcqOpened ? <div hidden={observerSection !== 'mcq'}>

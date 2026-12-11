@@ -137,6 +137,8 @@ export function validateLibraryEntry(entry: LibraryEntry, pending?: Map<string, 
   if (!entry.title.trim() || entry.title.length > 120) issues.push('Başlık 1–120 karakter olmalı.')
   if (entry.summary.length > 240) issues.push('Kısa açıklama en fazla 240 karakter olabilir.')
   if (!entry.category.trim() || entry.category.length > 50) issues.push('Kategori 1–50 karakter olmalı.')
+  if (entry.sourceLabel.length > 300) issues.push('Kaynak adı en fazla 300 karakter olabilir.')
+  if (entry.sourceUrl.length > 2000) issues.push('Kaynak bağlantısı en fazla 2.000 karakter olabilir.')
   if (safeSourceUrl(entry.sourceUrl) === null) issues.push('Kaynak bağlantısı http:// veya https:// ile başlamalı.')
   if (entry.entryType === 'link') {
     if (!safeExternalUrl(entry.externalUrl ?? '')) issues.push('Geçerli bir http:// veya https:// bağlantısı gir. Adres en fazla 2.000 karakter olabilir.')

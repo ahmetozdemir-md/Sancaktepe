@@ -3,8 +3,10 @@ import { validateAssignment } from '../../public/nobet-planlayici/domain.js'
 import { approveDutySwap, announceDutySwapChange, createDutySwap, dutyDateLabel, dutySwapStatusLabel, listDutySwaps, previewDutySwap, respondDutySwap, type DutySwap, type DutySwapList, type DutySwapPreview } from './dutySwaps'
 import './dutySwaps.css'
 import DutySwapRoster from './DutySwapRoster'
+import { PersonalAccessError } from './client'
+import { useRequestPanelGuard } from './useRequestPanelGuard'
 
-interface Props { actorId?: string; canApprove?: boolean; onChanged?: () => void; selectedRequestId?: string | null }
+interface Props { actorId?: string; canApprove?: boolean; onChanged?: () => void; selectedRequestId?: string | null; onBusyChange?: (busy: boolean) => void; onDirtyChange?: (dirty: boolean) => void }
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'İşlem tamamlanamadı. Yeniden dene.'
 const pending = (request: DutySwap) => request.status === 'awaiting_partner' || request.status === 'awaiting_admin'
 
@@ -36,10 +38,13 @@ function ReviewDialog({ preview, busy, error, onClose, onApprove }: { preview: D
   </dialog>
 }
 
-export default function DutySwapPanel({ actorId, canApprove, onChanged, selectedRequestId }: Props) {
+export default function DutySwapPanel(props: Props) {
+  return <DutySwapContent key={`${props.actorId ?? 'native-admin'}:${Boolean(props.canApprove)}`} {...props} />
+}
+
+function DutySwapContent({ actorId, canApprove, onChanged, selectedRequestId, onBusyChange, onDirtyChange }: Props) {
   const [data, setData] = useState<DutySwapList | null>(null)
   const [loading, setLoading] = useState(true)
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [ownDate, setOwnDate] = useState('')
@@ -50,6 +55,8 @@ export default function DutySwapPanel({ actorId, canApprove, onChanged, selected
   const [previewError, setPreviewError] = useState('')
   const [declining, setDeclining] = useState<string | null>(null)
   const [reason, setReason] = useState('')
+  const dirty = Boolean(ownDate || partnerId || partnerDate || declining && reason)
+  const [busy, setBusy] = useRequestPanelGuard(dirty, onBusyChange, onDirtyChange)
   const locked = useRef(false)
   const requestNumber = useRef({ value: 0 })
   const changed = useRef(onChanged)
@@ -59,7 +66,10 @@ export default function DutySwapPanel({ actorId, canApprove, onChanged, selected
     const number = ++requests.value
     setLoading(true)
     try { const next = await listDutySwaps(); if (number === requests.value) { setData(next); setError('') } }
-    catch (cause) { if (number === requests.value) setError(errorText(cause)) }
+    catch (cause) { if (number === requests.value) {
+      if (cause instanceof PersonalAccessError && ['42501', 'PGRST301', 'PGRST302'].includes(cause.code)) setData(null)
+      setError(errorText(cause))
+    } }
     finally { if (number === requests.value) setLoading(false) }
   }, [])
   useEffect(() => {
@@ -82,15 +92,20 @@ export default function DutySwapPanel({ actorId, canApprove, onChanged, selected
   const partners = (data?.people ?? []).filter(person => person.id !== identity && person.duties.length)
   const requests = (data?.requests ?? []).filter(request => filter === 'all' || pending(request) || request.id === selectedRequestId)
   const validDates = Boolean(own?.duties.some(duty => duty.date === ownDate) && partner?.duties.some(duty => duty.date === partnerDate))
+  const acceptRequest = (request: DutySwap) => setData(previous => previous && { ...previous, requests: [request, ...previous.requests.filter(item => item.id !== request.id)] })
   const run = async (operation: () => Promise<void>) => {
     if (locked.current) return
     locked.current = true; setBusy(true); setError(''); setNotice('')
-    try { await operation() } catch (cause) { setError(errorText(cause)) }
+    try { await operation() } catch (cause) {
+      if (cause instanceof PersonalAccessError && ['42501', 'PGRST301', 'PGRST302'].includes(cause.code)) setData(null)
+      setError(errorText(cause))
+    }
     finally { locked.current = false; setBusy(false) }
   }
   const afterMutation = async () => { await refresh(); announceDutySwapChange(); changed.current?.() }
   const respond = async (request: DutySwap, action: 'accept' | 'reject' | 'cancel', note = '') => run(async () => {
     const result = await respondDutySwap(request.id, action, note)
+    acceptRequest(result)
     setDeclining(null); setReason(''); setFilter('all')
     setNotice(result.status === 'conflict' ? result.review_note : action === 'accept' ? 'Kabul ettin. Talep yönetici onayına gönderildi.' : action === 'reject' ? 'Talep reddedildi.' : 'Talebin iptal edildi.')
     await afterMutation()
@@ -101,9 +116,14 @@ export default function DutySwapPanel({ actorId, canApprove, onChanged, selected
     locked.current = true; setBusy(true); setPreviewError('')
     try {
       const result = await approveDutySwap(preview)
+      acceptRequest(result.request)
       setPreview(null); setFilter('all'); setNotice(result.applied ? 'Nöbet değişikliği onaylandı. Çalışma listesi ve nöbet programı birlikte güncellendi.' : result.request.review_note)
       await afterMutation()
-    } catch (cause) { setPreviewError(errorText(cause)) }
+    } catch (cause) {
+      if (cause instanceof PersonalAccessError && ['42501', 'PGRST301', 'PGRST302'].includes(cause.code)) {
+        setPreview(null); setData(null); setError(errorText(cause))
+      } else setPreviewError(errorText(cause))
+    }
     finally { locked.current = false; setBusy(false) }
   }
   return <section className="card duty-swap-panel" aria-labelledby="duty-swap-title">
@@ -111,12 +131,12 @@ export default function DutySwapPanel({ actorId, canApprove, onChanged, selected
     {error ? <p className="duty-swap-error" role="alert">{error}</p> : null}
     {notice ? <p className="duty-swap-notice" role="status">{notice}</p> : null}
     {loading && !data ? <p role="status">Nöbetler ve talepler yükleniyor…</p> : null}
-    {own ? <form className="duty-swap-form" onSubmit={event => { event.preventDefault(); void run(async () => { await createDutySwap(partnerId, ownDate, partnerDate); setOwnDate(''); setPartnerId(''); setPartnerDate(''); setNotice('Talebin gönderildi. Karşı tarafın kabulü bekleniyor.'); setFilter('all'); await afterMutation() }) }}>
+    {own ? <form className="duty-swap-form" onSubmit={event => { event.preventDefault(); void run(async () => { if (!validDates) return; acceptRequest(await createDutySwap(partnerId, ownDate, partnerDate)); setOwnDate(''); setPartnerId(''); setPartnerDate(''); setNotice('Talebin gönderildi. Karşı tarafın kabulü bekleniyor.'); setFilter('all'); await afterMutation() }) }}>
       <div className="duty-swap-person"><span className="duty-swap-step">1</span><h3>Senin nöbetin</h3><p>{own.name}</p><label>Nöbet değiştirmek istediğiniz tarih<select value={ownDate} disabled={busy || !own.duties.length} required onChange={event => setOwnDate(event.target.value)}><option value="">Tarih seç</option>{own.duties.map(duty => <option key={`${duty.date}-${duty.site}`} value={duty.date}>{dutyDateLabel(duty.date)} · {duty.site}</option>)}</select></label>{!own.duties.length ? <small>Bugün ve sonrasına ait yayımlanmış nöbetin bulunmuyor.</small> : null}</div>
       <div className="duty-swap-person"><span className="duty-swap-step">2</span><h3>Karşı tarafın nöbeti</h3><label>Nöbet değiştireceğiniz kişi<select value={partnerId} disabled={busy || !partners.length} required onChange={event => { setPartnerId(event.target.value); setPartnerDate('') }}><option value="">Asistan seç</option>{partners.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label><label>Nöbet değiştireceğiniz kişinin tarihi<select value={partnerDate} disabled={busy || !partner} required onChange={event => setPartnerDate(event.target.value)}><option value="">Tarih seç</option>{partner?.duties.map(duty => <option key={`${duty.date}-${duty.site}`} value={duty.date}>{dutyDateLabel(duty.date)} · {duty.site}</option>)}</select></label></div>
       <div className="duty-swap-submit"><p>Onaylanana kadar mevcut nöbetler değişmez. Farklı hastaneler ve kıdemler arasında talep oluşturabilirsin.</p><button type="submit" disabled={busy || !validDates}>{busy ? 'İşleniyor…' : 'Nöbet değişikliği talep et'}</button></div>
     </form> : null}
-    <div className="duty-swap-list-head"><h3>{manager ? 'Nöbet değişikliği talepleri' : 'Gönderdiğin ve sana gelen talepler'}</h3><div className="duty-swap-filters" role="group" aria-label="Talep görünümü"><button type="button" className={filter === 'pending' ? 'active' : 'ghost-button'} onClick={() => setFilter('pending')}>Bekleyenler</button><button type="button" className={filter === 'all' ? 'active' : 'ghost-button'} onClick={() => setFilter('all')}>Tümü</button></div></div>
+    <div className="duty-swap-list-head"><h3>{manager ? 'Nöbet değişikliği talepleri' : 'Gönderdiğin ve sana gelen talepler'}</h3><div className="duty-swap-filters" role="group" aria-label="Talep görünümü"><button type="button" className={filter === 'pending' ? 'active' : 'ghost-button'} disabled={busy} onClick={() => setFilter('pending')}>Bekleyenler</button><button type="button" className={filter === 'all' ? 'active' : 'ghost-button'} disabled={busy} onClick={() => setFilter('all')}>Tümü</button></div></div>
     {data && !requests.length ? <p className="duty-swap-empty">{filter === 'pending' ? 'Bekleyen nöbet değişikliği talebi yok.' : 'Henüz nöbet değişikliği talebi yok.'}</p> : null}
     <div className="duty-swap-requests">{requests.map(request => <article className={`duty-swap-request${request.actionRequired ? ' action-required' : ''}`} key={request.id} id={`duty-swap-${request.id}`} tabIndex={-1}>
       <div className="duty-swap-request-top"><span className={`duty-swap-status status-${request.status}`}>{dutySwapStatusLabel[request.status]}</span><small>{new Date(request.created_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}</small></div>

@@ -12,10 +12,13 @@ interface Props {
   busy: boolean
   contributionMode?: boolean
   reviewMode?: boolean
+  reviewNote?: string
+  onReviewNoteChange?: (note: string) => void
+  onDirtyChange?: (dirty: boolean) => void
 }
 const blockLabels = { text: 'Metin', table: 'Tablo', image: 'Görsel', pdf: 'PDF dosyası' }
 
-export default function LibraryEditor({ initial, onSave, onClose, busy, contributionMode = false, reviewMode = false }: Props) {
+export default function LibraryEditor({ initial, onSave, onClose, busy, contributionMode = false, reviewMode = false, reviewNote = '', onReviewNoteChange, onDirtyChange }: Props) {
   const blockLimit = MAX_BLOCKS
   const [draft, setDraft] = useState<LibraryEntry>(() => structuredClone(initial))
   const [files, setFiles] = useState<Map<string, File>>(new Map())
@@ -31,7 +34,8 @@ export default function LibraryEditor({ initial, onSave, onClose, busy, contribu
   const sections = librarySections(draft.blocks)
   const section = sections.find((item) => item.id === sectionId) ?? sections[0]
   const sectionIndex = sections.indexOf(section)
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial) || files.size > 0
+  const dirty = JSON.stringify(draft) !== JSON.stringify(initial) || files.size > 0 || (reviewMode && reviewNote !== '')
+  useEffect(() => { onDirtyChange?.(dirty); return () => onDirtyChange?.(false) }, [dirty, onDirtyChange])
   useEffect(() => { titleInput.current?.focus() }, [])
   useEffect(() => { if (sectionId) sectionInput.current?.focus() }, [sectionId])
   useEffect(() => {
@@ -106,8 +110,9 @@ export default function LibraryEditor({ initial, onSave, onClose, busy, contribu
           {draft.blocks.length >= blockLimit ? <p className="notice warning">Bu rehberdeki bölüm sınırına ulaştın. Yeni içerikler için ayrı bir rehber oluşturabilirsin.</p> : null}
         </div>
       </div>}
-      <details className="library-source-fields"><summary>Kaynak bilgisi <span className="library-optional">İsteğe bağlı</span></summary><div className="library-editor-meta"><label>Kaynak adı<input value={draft.sourceLabel} maxLength={300} onChange={(event) => setDraft({ ...draft, sourceLabel: event.target.value })} placeholder="Kaynak veya belge adı" /></label><label>Kaynak bağlantısı<input type="url" value={draft.sourceUrl} onChange={(event) => setDraft({ ...draft, sourceUrl: event.target.value })} placeholder="https://…" /></label></div></details>
+      <details className="library-source-fields"><summary>Kaynak bilgisi <span className="library-optional">İsteğe bağlı</span></summary><div className="library-editor-meta"><label>Kaynak adı<input value={draft.sourceLabel} maxLength={300} onChange={(event) => setDraft({ ...draft, sourceLabel: event.target.value })} placeholder="Kaynak veya belge adı" /></label><label>Kaynak bağlantısı<input type="url" maxLength={2000} value={draft.sourceUrl} onChange={(event) => setDraft({ ...draft, sourceUrl: event.target.value })} placeholder="https://…" /></label></div></details>
       </>}
+      {reviewMode ? <label>İnceleme notu <span className="library-optional">İsteğe bağlı</span><textarea maxLength={1000} rows={2} value={reviewNote} onChange={event => onReviewNoteChange?.(event.target.value)} /></label> : null}
     </fieldset>
     {issues.length ? <div className="notice warning" role="alert"><ul>{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul></div> : null}
     <div className="library-editor-footer"><p role="status">{busy ? 'Dosyalar ve içerik kaydediliyor…' : readingFile ? 'Dosyalar hazırlanıyor…' : contributionMode ? 'Gönderiler otomatik yayınlanmaz; admin tarafından incelenir.' : dirty ? 'Kaydedilmemiş değişiklikler var.' : initial.reviewStatus === 'pending' ? 'İncelemeyi kaydetmek yayınlamaz. Kullanıcılara açmak için “Onayla ve yayınla” düğmesini kullan.' : initial.published ? 'Yayınladığın değişiklikler kullanıcı görünümüne yansır.' : 'Taslaklar kullanıcılara görünmez. Hazır olduğunda yayınlayabilirsin.'}</p><div>{contributionMode ? <button type="button" disabled={busy || readingFile} onClick={() => void save(false)}>Onaya gönder</button> : reviewMode ? <button type="button" disabled={busy || readingFile} onClick={() => void save(true)}>Düzenlemeyi onayla ve yayınla</button> : <><button type="button" className="ghost-button" disabled={busy || readingFile} onClick={() => void save(false)}>{initial.published ? 'Yayından Kaldır ve Kaydet' : initial.reviewStatus === 'pending' ? 'İncelemeyi kaydet' : 'Taslak Kaydet'}</button><button type="button" disabled={busy || readingFile} onClick={() => void save(true)}>{initial.reviewStatus === 'pending' ? 'Onayla ve yayınla' : initial.published ? 'Değişiklikleri Yayınla' : 'Yayınla'}</button></>}</div></div>

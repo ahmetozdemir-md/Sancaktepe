@@ -1,18 +1,14 @@
+import { safeStorageGetItem, safeStorageSetItem, safeStorageRemoveItem } from '../browserStorage'
+
 const TOKEN_KEY = 'portal-personal-session-v1'
-let memoryToken = ''
 
 export function getPersonalToken(): string {
-  if (typeof localStorage === 'undefined') return memoryToken
-  try { return localStorage.getItem(TOKEN_KEY) ?? '' } catch { return memoryToken }
+  return safeStorageGetItem(TOKEN_KEY) ?? ''
 }
 
 export function setPersonalToken(token: string): void {
-  memoryToken = token
-  if (typeof localStorage === 'undefined') return
-  try {
-    if (token) localStorage.setItem(TOKEN_KEY, token)
-    else localStorage.removeItem(TOKEN_KEY)
-  } catch { /* The current browser may not allow persistent storage. */ }
+  if (token) safeStorageSetItem(TOKEN_KEY, token)
+  else safeStorageRemoveItem(TOKEN_KEY)
 }
 
 /** Keep opaque credentials in headers or POST bodies, never in URL parameters. */

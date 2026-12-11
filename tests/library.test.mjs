@@ -38,6 +38,11 @@ test('untrusted source links and asset paths are rejected', () => {
   const path = `${crypto.randomUUID()}/${crypto.randomUUID()}.png`
   assert.equal(validAssetPath(path), true)
 })
+test('source metadata limits match the audited save endpoint before submitting', () => {
+  assert.ok(validateLibraryEntry(entry({ sourceLabel: 'x'.repeat(301) })).some(issue => issue.includes('Kaynak adı')))
+  assert.ok(validateLibraryEntry(entry({ sourceUrl: 'https://example.org/' + 'x'.repeat(2000) })).some(issue => issue.includes('2.000')))
+  assert.deepEqual(validateLibraryEntry(entry({ sourceLabel: 'x'.repeat(300), sourceUrl: 'https://example.org/' + 'x'.repeat(1980) })), [])
+})
 test('publish validation rejects blank content, bad tables and missing uploads', () => {
   assert.deepEqual(validateLibraryEntry(entry()), [])
   assert.ok(validateLibraryEntry(entry({ title: ' ', blocks: [] })).length >= 2)
