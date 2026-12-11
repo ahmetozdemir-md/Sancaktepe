@@ -47,3 +47,10 @@ export function withLocationWeekdayFeature<T extends WorkLocation>(location: T, 
   else delete next.weekdayFeatures
   return next
 }
+
+/** Build one update for all selected days so cloud persistence stays atomic. */
+export function withLocationWeekdayFeatures<T extends WorkLocation>(location: T, weekdays: readonly string[], text: string): T {
+  const selected = [...new Set(weekdays)]
+  if (!selected.length || selected.some(day => !isWeekday(day))) throw new Error('Pazartesi ile cuma arasında en az bir gün seç.')
+  return selected.reduce((next, day) => withLocationWeekdayFeature(next, day, text), location)
+}

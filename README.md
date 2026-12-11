@@ -120,9 +120,11 @@ işlemlerini yapabilir. Yetki sınırları tarayıcıda ve sunucuda ayrı ayrı 
 
 ## Oda ve birimlerin günlük özellikleri
 
-Admin/tüm yetkililer **Alanlar → Günlük özellik ata** ile pazartesi–cuma için ayrı oda
-özellikleri kaydeder. Ayar her hafta aynı gün tekrarlanır; örneğin pazartesi “Acil odası”,
-salı “KVC odası”. Boş metin kaydetmek yalnız seçilen günün özelliğini kaldırır. Odanın adı,
+Admin/tüm yetkililer **Alanlar → Günlük özellik ata** ile pazartesi–cuma kutucuklarından
+bir veya birden fazla gün seçip aynı özelliği tek kayıtta atar. Ayar her hafta aynı gün
+tekrarlanır; örneğin pazartesi “Acil odası”, salı “KVC odası”. Boş metin kaydetmek yalnız
+seçilen günlerin özelliğini kaldırır. Farklı özellikli günler birlikte seçildiğinde yeni metin
+girilmeden veya **Metni temizle** seçilmeden kayıt yapılmaz. Odanın adı,
 asistanları ve diğer günlerin özellikleri korunur. Günlük planlama ve günlük haritada oda
 adının yanında italik görünür; haftalık çıktı/PDF'de her günün kendi hücresinde gösterilir.
 Özellik, o gün personel ataması olmasa da çıktıda yer alır. `locations[].weekdayFeatures`

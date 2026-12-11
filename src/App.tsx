@@ -1,6 +1,6 @@
 import BulkImportPanel from './BulkImportPanel'
 import LocationWeekdayFeatureEditor from './LocationWeekdayFeatureEditor'
-import { getLocationWeekdayFeature, sanitizeWeekdayFeatures, withLocationWeekdayFeature } from './locationWeekdayFeatures'
+import { getLocationWeekdayFeature, sanitizeWeekdayFeatures, withLocationWeekdayFeatures } from './locationWeekdayFeatures'
 import { blockedDailyAdditions, canAddDailyAssistant, dailyAssignableAssistants, retainDailyNames } from './dailyEligibility'
 import { resolveSpecialistWorkLocations } from './workLocationMatching'
 import { prepareBulkImport, type ImportRules } from './bulkImport'
@@ -5218,13 +5218,13 @@ function App() {
     )
   }
 
-  const saveLocationWeekdayFeature = async (locationId: string, day: string, text: string) => {
+  const saveLocationWeekdayFeature = async (locationId: string, days: string[], text: string) => {
     if (!canManageAll || !isSecureCloudWriteUnlocked || cloudSavingRef.current || bulkImportBusyRef.current || portalRefreshPromise.current || (isSupabaseConfigured && cloudState !== 'ready')) throw new Error('Kayıt bağlantısı hazır değil. Biraz bekleyip tekrar dene.')
     if (ownersEditMode || Object.values(plannerEditModes).some(Boolean)) throw new Error('Önce açık oda asistanı veya planlama düzenlemesini kaydet ya da iptal et.')
     const current = latestDataRef.current
     const target = current.locations.find(location => location.id === locationId && location.kind === 'normal')
     if (!target) throw new Error('Oda / birim bulunamadı. Sayfayı yenile.')
-    const updated = withLocationWeekdayFeature(target, day, text)
+    const updated = withLocationWeekdayFeatures(target, days, text)
     if (JSON.stringify(updated) === JSON.stringify(target)) return
     const next = { ...current, locations: current.locations.map(location => location.id === locationId ? updated : location) }
     if (!isSupabaseConfigured) { setData(next); return }
@@ -5234,9 +5234,9 @@ function App() {
     try {
       const saved = await persistPlannerStateNow(next, 'Oda günlük özelliği')
       if (!saved) throw new Error('Özellik buluta kaydedilemedi. Yazdığın metin korundu; bağlantıyı kontrol et.')
-      // Keep unrelated edits made while saving, then apply only this weekday's confirmed value.
+      // Keep unrelated edits made while saving, then apply the selected days together.
       const merged = mergeSavedScheduleView({ plannerState: current }, { plannerState: saved }, { plannerState: latestDataRef.current }).plannerState as PlannerState
-      setData({ ...merged, locations: merged.locations.map(location => location.id === locationId ? withLocationWeekdayFeature(location, day, text) : location) })
+      setData({ ...merged, locations: merged.locations.map(location => location.id === locationId ? withLocationWeekdayFeatures(location, days, text) : location) })
     } finally { bulkImportBusyRef.current = false }
   }
 
@@ -8480,7 +8480,7 @@ function App() {
                           ))}
                         </div>
                       ) : null}
-                      <LocationWeekdayFeatureEditor location={location} disabled={!canManageAll || !isSecureCloudWriteUnlocked || isCloudSaving || bulkRecordBusy || (isSupabaseConfigured && cloudState !== 'ready') || ownersEditMode || Object.values(plannerEditModes).some(Boolean)} onSave={(day, text) => saveLocationWeekdayFeature(location.id, day, text)} />
+                      <LocationWeekdayFeatureEditor location={location} disabled={!canManageAll || !isSecureCloudWriteUnlocked || isCloudSaving || bulkRecordBusy || (isSupabaseConfigured && cloudState !== 'ready') || ownersEditMode || Object.values(plannerEditModes).some(Boolean)} onSave={(days, text) => saveLocationWeekdayFeature(location.id, days, text)} />
                     </article>
                   ))}
                 </div>

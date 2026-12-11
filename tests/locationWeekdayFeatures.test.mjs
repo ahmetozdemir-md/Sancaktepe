@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { LOCATION_WEEKDAYS, LOCATION_WEEKDAY_FEATURE_MAX_LENGTH, sanitizeWeekdayFeatures, getLocationWeekdayFeature, withLocationWeekdayFeature } from '../src/locationWeekdayFeatures.ts'
+import { LOCATION_WEEKDAYS, LOCATION_WEEKDAY_FEATURE_MAX_LENGTH, sanitizeWeekdayFeatures, getLocationWeekdayFeature, withLocationWeekdayFeature, withLocationWeekdayFeatures } from '../src/locationWeekdayFeatures.ts'
 import { scopedSchedulePayload, mergeSavedScheduleView } from '../src/access/scopedSchedulePayload.ts'
 
 const location = {id:'room1',name:'Ameliyathane 1',site:'Sancaktepe',kind:'normal',tone:'sand',order:2,orderHistory:[{from:'2026-12-01',value:2}],activeFrom:'2026-01-01',weekdayFeatures:{'1':'Acil odası','2':'KVC odası'}}
@@ -71,4 +71,21 @@ test('scoped scheduling saves retain full-authority room metadata and server mer
   assert.deepEqual(scopedSchedulePayload(committed,proposed,{full:true,daily:false,duty:false}).plannerState.locations,[changedLocation])
   const saved={...committed,plannerState:{...committed.plannerState,locations:[changedLocation]}}
   assert.deepEqual(mergeSavedScheduleView(committed,saved,committed).plannerState.locations,[changedLocation])
+})
+
+test('one batch assigns the same feature to selected days while preserving unselected values',()=>{
+  const original=JSON.stringify(location)
+  const updated=withLocationWeekdayFeatures(location,['1','3','5','1'],'  Ortak odası  ')
+  assert.deepEqual(updated.weekdayFeatures,{'1':'Ortak odası','2':'KVC odası','3':'Ortak odası','5':'Ortak odası'})
+  assert.deepEqual({...updated,weekdayFeatures:undefined},{...location,weekdayFeatures:undefined})
+  assert.equal(JSON.stringify(location),original)
+})
+
+test('empty batch text clears only selected days and invalid selections never partially mutate a room',()=>{
+  assert.deepEqual(withLocationWeekdayFeatures(location,['1','5'],'').weekdayFeatures,{'2':'KVC odası'})
+  assert.equal(Object.hasOwn(withLocationWeekdayFeatures(location,['1','2'],''),'weekdayFeatures'),false)
+  const original=JSON.stringify(location)
+  for(const days of [[],['1','6'],['2','invalid']])assert.throws(()=>withLocationWeekdayFeatures(location,days,'KVC'))
+  assert.throws(()=>withLocationWeekdayFeatures(location,['1','2'],'x'.repeat(81)))
+  assert.equal(JSON.stringify(location),original)
 })
