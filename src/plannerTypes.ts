@@ -37,6 +37,9 @@ export type PostDutyPoolByMonth = Record<string, string[]>
 
 export type AssistantRanks = Record<string, SeniorityLevel>
 
+export type LocationWeekday = '1' | '2' | '3' | '4' | '5'
+export type LocationWeekdayFeatures = Partial<Record<LocationWeekday, string>>
+
 export interface DutyAssignment {
   name: string
   site: DutySite
@@ -57,6 +60,7 @@ export interface WorkLocation {
   orderHistory?: Array<{ from: string; value: number }>
   activeFrom?: string
   activeUntil?: string | null
+  weekdayFeatures?: LocationWeekdayFeatures
 }
 
 export interface PlannerState {

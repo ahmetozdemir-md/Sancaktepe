@@ -1,0 +1,25 @@
+.weekly-export-room-feature {
+  display: block;
+  margin-bottom: 0.18rem;
+  color: var(--ink-700);
+  font-size: 0.71rem;
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .weekly-export-room-feature {
+    font-size: 0.96rem;
+  }
+}
+
+@media print {
+  .weekly-export-room-feature {
+    color: #000 !important;
+    font-size: 0.71rem;
+    font-style: italic;
+    break-inside: avoid;
+  }
+}

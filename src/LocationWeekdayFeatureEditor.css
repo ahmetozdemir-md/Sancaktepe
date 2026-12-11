@@ -1,0 +1,21 @@
+.location-weekday-editor{margin-top:12px;padding-top:12px;border-top:1px solid #203b3022;width:100%;min-width:0;container-type:inline-size}
+.location-weekday-toggle{display:inline-flex;align-items:center;gap:7px;font-size:12px;padding:7px 10px;min-height:36px}
+.location-weekday-toggle>span{font-size:18px;line-height:1}
+.location-weekday-form{margin-top:10px;padding:12px;border:1px solid #cfddd4;background:#ffffffab;border-radius:10px;min-width:0}
+.location-weekday-editor .location-weekday-hint{font-size:11px;line-height:1.5;color:#60756b;margin:0 0 8px}
+.location-weekday-editor .location-weekday-fields+.location-weekday-hint{margin:8px 0 0}
+.location-weekday-fields{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
+.location-weekday-fields label:first-child{grid-column:1/-1}
+.location-weekday-fields label{display:grid;gap:5px;font-size:11px;font-weight:600;min-width:0;color:#355448}
+.location-weekday-fields input,.location-weekday-fields select{box-sizing:border-box;width:100%;min-width:0;min-height:38px;border:1px solid #c3d6cc;border-radius:8px;background:#fff;color:#203b31;font:inherit;font-size:12px;padding:8px}
+.location-weekday-fields>button{min-height:38px;font-size:12px;padding:8px 12px}
+.location-weekday-summary{list-style:none;display:flex;flex-wrap:wrap;gap:5px;margin:9px 0 0;padding:0}
+.location-weekday-summary li{max-width:100%}
+.location-weekday-summary button{display:flex;gap:6px;align-items:baseline;max-width:100%;border:1px solid #cadbd1;border-radius:7px;background:#f7fbf7;color:#365d49;padding:5px 7px;text-align:left;font-size:11px;box-shadow:none}
+.location-weekday-summary button span{font-weight:700;flex-shrink:0}
+.location-weekday-summary em{font-weight:400;overflow-wrap:anywhere}
+.location-weekday-editor .location-weekday-feedback{margin:9px 0 0;padding:8px 10px;border-radius:7px;background:#e8f4ed;color:#245b40;font-size:12px;line-height:1.5}
+.location-weekday-editor .location-weekday-feedback.error{background:#fff0e8;color:#8b4130}
+.location-weekday-feature{font-style:italic;font-weight:400;color:#536f5c;overflow-wrap:anywhere;text-transform:none;letter-spacing:normal}
+@container(min-width:430px){.location-weekday-fields{grid-template-columns:minmax(100px,.8fr) minmax(0,1.5fr) auto}.location-weekday-fields label:first-child{grid-column:auto}}
+@media(max-width:640px){.location-weekday-fields{grid-template-columns:minmax(0,1fr)}.location-weekday-fields>button{justify-self:end;min-width:88px}.location-weekday-form{padding:10px}.location-weekday-fields input,.location-weekday-fields select{font-size:16px}}

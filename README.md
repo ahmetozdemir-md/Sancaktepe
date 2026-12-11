@@ -118,6 +118,16 @@ Bu temel kurulum, Supabase admin kimliğini doğrular. 016 geçişinden sonra ki
 yetki verilmiş asistanlar da yalnız izin verilen alanları yönetir; tüm yetkililer admin
 işlemlerini yapabilir. Yetki sınırları tarayıcıda ve sunucuda ayrı ayrı kontrol edilir.
 
+## Oda ve birimlerin günlük özellikleri
+
+Admin/tüm yetkililer **Alanlar → Günlük özellik ata** ile pazartesi–cuma için ayrı oda
+özellikleri kaydeder. Ayar her hafta aynı gün tekrarlanır; örneğin pazartesi “Acil odası”,
+salı “KVC odası”. Boş metin kaydetmek yalnız seçilen günün özelliğini kaldırır. Odanın adı,
+asistanları ve diğer günlerin özellikleri korunur. Günlük planlama ve günlük haritada oda
+adının yanında italik görünür; haftalık çıktı/PDF'de her günün kendi hücresinde gösterilir.
+Özellik, o gün personel ataması olmasa da çıktıda yer alır. `locations[].weekdayFeatures`
+mevcut güvenli kayıt akışında saklanır; ek veritabanı geçişi gerekmez.
+
 ## Asistan düzenleme
 
 Asistan kartındaki **Düzenle** düğmesi ad-soyad ve kıdem alanlarını tek pencerede açar.

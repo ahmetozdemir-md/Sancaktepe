@@ -1,4 +1,6 @@
 import BulkImportPanel from './BulkImportPanel'
+import LocationWeekdayFeatureEditor from './LocationWeekdayFeatureEditor'
+import { getLocationWeekdayFeature, sanitizeWeekdayFeatures, withLocationWeekdayFeature } from './locationWeekdayFeatures'
 import { blockedDailyAdditions, canAddDailyAssistant, dailyAssignableAssistants, retainDailyNames } from './dailyEligibility'
 import { resolveSpecialistWorkLocations } from './workLocationMatching'
 import { prepareBulkImport, type ImportRules } from './bulkImport'
@@ -399,6 +401,11 @@ function withResolvedTone(location: WorkLocation): WorkLocation {
     ...location,
     tone: resolveLocationTone(location.kind, location.name, location.site),
   }
+}
+
+function renderLocationWeekdayFeature(location: WorkLocation, dayKey: string) {
+  const feature = getLocationWeekdayFeature(location, dayKey)
+  return feature ? <em className="location-weekday-feature"> / {feature}</em> : null
 }
 
 function getSiteDisplayRank(site: string): number {
@@ -1942,8 +1949,10 @@ function sanitizePlannerState(parsed: Partial<PlannerState>, fallback: PlannerSt
           )
           .map((location) => {
             const parsedOrder = Number(location.order)
+            const weekdayFeatures = sanitizeWeekdayFeatures(location.weekdayFeatures)
             return withResolvedTone({
               ...location,
+              weekdayFeatures: Object.keys(weekdayFeatures).length ? weekdayFeatures : undefined,
               order: Number.isFinite(parsedOrder) && parsedOrder > 0 ? Math.floor(parsedOrder) : undefined,
               orderHistory: normalizeOrderHistory(location.orderHistory),
               activeFrom:
@@ -5209,6 +5218,28 @@ function App() {
     )
   }
 
+  const saveLocationWeekdayFeature = async (locationId: string, day: string, text: string) => {
+    if (!canManageAll || !isSecureCloudWriteUnlocked || cloudSavingRef.current || bulkImportBusyRef.current || portalRefreshPromise.current || (isSupabaseConfigured && cloudState !== 'ready')) throw new Error('Kayıt bağlantısı hazır değil. Biraz bekleyip tekrar dene.')
+    if (ownersEditMode || Object.values(plannerEditModes).some(Boolean)) throw new Error('Önce açık oda asistanı veya planlama düzenlemesini kaydet ya da iptal et.')
+    const current = latestDataRef.current
+    const target = current.locations.find(location => location.id === locationId && location.kind === 'normal')
+    if (!target) throw new Error('Oda / birim bulunamadı. Sayfayı yenile.')
+    const updated = withLocationWeekdayFeature(target, day, text)
+    if (JSON.stringify(updated) === JSON.stringify(target)) return
+    const next = { ...current, locations: current.locations.map(location => location.id === locationId ? updated : location) }
+    if (!isSupabaseConfigured) { setData(next); return }
+    if (!isCloudWriteEnabled || !cloudCanWriteRef.current) throw new Error('Buluta kayıt şu anda açık değil. Yazdığın metin korundu.')
+    if (JSON.stringify(buildRemotePayload(current, userBindings)) !== cloudPayloadRef.current) throw new Error('Diğer değişikliklerin kaydı sürüyor. Biraz bekleyip tekrar kaydet.')
+    bulkImportBusyRef.current = true
+    try {
+      const saved = await persistPlannerStateNow(next, 'Oda günlük özelliği')
+      if (!saved) throw new Error('Özellik buluta kaydedilemedi. Yazdığın metin korundu; bağlantıyı kontrol et.')
+      // Keep unrelated edits made while saving, then apply only this weekday's confirmed value.
+      const merged = mergeSavedScheduleView({ plannerState: current }, { plannerState: saved }, { plannerState: latestDataRef.current }).plannerState as PlannerState
+      setData({ ...merged, locations: merged.locations.map(location => location.id === locationId ? withLocationWeekdayFeature(location, day, text) : location) })
+    } finally { bulkImportBusyRef.current = false }
+  }
+
   const updateLocationOrder = (locationId: string, rawOrder: string) => {
     const parsedOrder = Math.floor(Number(rawOrder))
     if (!Number.isFinite(parsedOrder) || parsedOrder < 1) {
@@ -6783,7 +6814,9 @@ function App() {
     const buildRowModel = (location: WorkLocation): WeeklyRotaExportRow => ({
       id: location.id,
       unitLabel: getWeeklyExportUnitLabel(location),
+      unitName: location.name,
       cells: plannerWeeklyExportDays.map((day) => ({
+        feature: isLocationActiveOnDay(location, day.key) ? getLocationWeekdayFeature(location, day.key) : '',
         names: sortAssistantNamesByRank(
           getAssignmentsForLocation(data, day.key, location),
           data.assistantRanks,
@@ -7109,6 +7142,7 @@ function App() {
               <div className="location-meta">
                 <strong>
                   {location.name}
+                  {renderLocationWeekdayFeature(location, dayKey)}
                   {location.kind === 'normal' && uniqueOwners.length > 0 ? (
                     <span className="owner-inline">
                       {' '}
@@ -8446,6 +8480,7 @@ function App() {
                           ))}
                         </div>
                       ) : null}
+                      <LocationWeekdayFeatureEditor location={location} disabled={!canManageAll || !isSecureCloudWriteUnlocked || isCloudSaving || bulkRecordBusy || (isSupabaseConfigured && cloudState !== 'ready') || ownersEditMode || Object.values(plannerEditModes).some(Boolean)} onSave={(day, text) => saveLocationWeekdayFeature(location.id, day, text)} />
                     </article>
                   ))}
                 </div>
@@ -9719,7 +9754,7 @@ function App() {
                             className={`tile tone-${location.tone} kind-${location.kind} daily-map-tile`}
                           >
                             <header>
-                              <h4>{location.name}</h4>
+                              <h4>{location.name}{renderLocationWeekdayFeature(location, observerDay)}</h4>
                               {location.kind !== 'normal' ? (
                                 <small>{LOCATION_KIND_LABELS[location.kind]}</small>
                               ) : null}

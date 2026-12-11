@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import './WeeklyRotaExportView.css'
 
 export type WeeklyRotaExportTone = 'sancak' | 'cekmekoy' | 'feriha' | 'diger'
 
@@ -10,6 +11,7 @@ export interface WeeklyRotaExportDay {
 
 export interface WeeklyRotaExportCell {
   names: string[]
+  feature?: string
   specialists?: string[]
   rotators?: string[]
 }
@@ -17,6 +19,7 @@ export interface WeeklyRotaExportCell {
 export interface WeeklyRotaExportRow {
   id: string
   unitLabel: string
+  unitName?: string
   cells: WeeklyRotaExportCell[]
 }
 
@@ -171,6 +174,11 @@ function WeeklyRotaExportView({
 
                     {row.cells.map((cell, cellIndex) => (
                       <td key={`weekly-export-cell-${group.id}-${row.id}-${cellIndex}`}>
+                        {cell.feature?.trim() ? (
+                          <em className="weekly-export-room-feature">
+                            {row.unitName ?? row.unitLabel} / {cell.feature}
+                          </em>
+                        ) : null}
                         {cell.specialists?.length || cell.rotators?.length || cell.names.length ? (
                           <div className="weekly-export-name-stack">
                             {cell.specialists?.map((specialistLabel) => (
