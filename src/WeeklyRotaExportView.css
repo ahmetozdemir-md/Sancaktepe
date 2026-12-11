@@ -16,6 +16,17 @@
 }
 
 @media print {
+  .weekly-export-sheet .weekly-export-table {
+    table-layout: fixed;
+  }
+
+  .weekly-export-name-stack > span {
+    box-sizing: border-box;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .weekly-export-room-feature {
     color: #000 !important;
     font-size: 0.71rem;
