@@ -3,10 +3,11 @@ import { notificationKey, type NotificationController, type PortalNotification }
 import './access.css'
 import './notifications.css'
 
-const KIND_LABELS = { message: 'Mesaj', duty: 'Nöbet değişikliği', guide: 'Rehber' }
+const KIND_LABELS = { message: 'Mesaj', duty: 'Nöbet değişikliği', guide: 'Rehber', duty_preference: 'Nöbet isteği' }
 const STATUS_LABELS: Record<string, string> = {
   pending: 'Onay bekliyor', awaiting_partner: 'Karşı tarafın onayı bekleniyor', awaiting_admin: 'Yönetici onayı bekleniyor',
   approved: 'Onaylandı', rejected: 'Reddedildi', cancelled: 'İptal edildi', conflict: 'Liste değişti', sent: 'Gönderildi',
+  changes_requested: 'Düzenleme istendi',
 }
 function dateLabel(value: string): string {
   const date = new Date(value)
@@ -32,7 +33,7 @@ export function NotificationBell({ controller, onOpen }: { controller: Notificat
 export function NotificationPage({ controller, onBack, onOpenRequest }: {
   controller: NotificationController
   onBack: () => void
-  onOpenRequest: (kind: 'guide' | 'duty', id: string) => void
+  onOpenRequest: (kind: 'guide' | 'duty' | 'duty_preference', id: string) => void
 }) {
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [selectedKey, setSelectedKey] = useState('')
@@ -63,7 +64,7 @@ export function NotificationPage({ controller, onBack, onOpenRequest }: {
       </button>
     })}</nav>{selected ? <article className="notification-detail" aria-label="Seçili bildirim"><NotificationMeta item={selected} /><h3>{selected.title}</h3>{selected.kind !== 'message' && STATUS_LABELS[selected.status] ? <span className={`notification-status${selected.actionRequired ? ' needs-action' : ''}`}>{STATUS_LABELS[selected.status]}</span> : null}<NotificationText item={selected} />
       {selected.readAt ? <p className="notification-read-receipt">✓ Okundu · {dateLabel(selected.readAt)}</p> : <p className="notification-read-receipt unread">● Bu bildirim henüz okunmadı.</p>}
-      <div className="notification-detail-actions">{!selected.readAt ? <button type="button" disabled={busy} onClick={() => void actOnSelected('read')}>{controller.pendingKey === notificationKey(selected) ? 'Kaydediliyor…' : 'Okudum'}</button> : null}<button type="button" className="ghost-button" disabled={busy} onClick={() => void actOnSelected('later')}>Daha sonra tekrar göster</button>{selected.kind === 'duty' || selected.kind === 'guide' && selected.actionRequired ? <button type="button" className="secondary" disabled={busy} onClick={() => { if (selected.kind !== 'message') onOpenRequest(selected.kind, selected.id) }}>Talebi aç →</button> : null}</div>
+      <div className="notification-detail-actions">{!selected.readAt ? <button type="button" disabled={busy} onClick={() => void actOnSelected('read')}>{controller.pendingKey === notificationKey(selected) ? 'Kaydediliyor…' : 'Okudum'}</button> : null}<button type="button" className="ghost-button" disabled={busy} onClick={() => void actOnSelected('later')}>Daha sonra tekrar göster</button>{selected.kind === 'duty' || selected.kind === 'duty_preference' || selected.kind === 'guide' && selected.actionRequired ? <button type="button" className="secondary" disabled={busy} onClick={() => { if (selected.kind !== 'message') onOpenRequest(selected.kind, selected.id) }}>Talebi aç →</button> : null}</div>
       {feedback?.key === notificationKey(selected) ? <p className="notification-action-feedback" role="status">✓ {feedback.text}</p> : null}
       {selected.actionRequired ? <p className="notification-action-hint">İşlemi tamamlamak için talebi ayrıca incele.</p> : null}
     </article> : null}</div> : <div className="notification-empty"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M4 4h16v16H4zM4 15h5l1 2h4l1-2h5"/></svg><h3>{controller.loading ? 'Bildirimler yükleniyor…' : unreadOnly ? 'Okunmamış bildirimin yok' : 'Henüz bildirimin yok'}</h3><p>{unreadOnly ? 'Geçmiş mesajların için Tümü bölümünü açabilirsin.' : 'Sana gönderilen mesajlar ve işlem sonuçları burada görünecek.'}</p></div>}

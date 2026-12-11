@@ -95,8 +95,8 @@ function synchronize(state: RichPlannerState, portal: PlannerSourcePortal): Rich
 }
 
 async function storePlanner(state: RichPlannerState, expectedRevision: number) {
-  const data = await dutyRpc<{ revision: unknown }>('portal_save_duty_planner', { p_state: state, p_revision: revision(expectedRevision) })
-  return { state, revision: revision(data?.revision) }
+  const data = await dutyRpc<{ revision: unknown; state?: unknown }>('portal_save_duty_planner', { p_state: state, p_revision: revision(expectedRevision) })
+  return { state: data?.state ? checkPlannerState(data.state) : state, revision: revision(data?.revision) }
 }
 
 export async function readPlanner() {

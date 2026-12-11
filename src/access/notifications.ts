@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { PersonalAccessError, portalRpc } from './client'
 
-export type NotificationKind = 'message' | 'duty' | 'guide'
+export type NotificationKind = 'message' | 'duty' | 'guide' | 'duty_preference'
 export type NotificationAction = 'read' | 'later'
 export interface PortalNotification {
   id: string; kind: NotificationKind; title: string; detail: string; body: string

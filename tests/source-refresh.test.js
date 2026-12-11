@@ -110,3 +110,54 @@ test('publish may refresh its own clean draft but still refuses an in-flight loc
   assert.equal(canAdoptPlannerRefresh(start, { ...start, dirty: true }, options), false);
   assert.equal(canAdoptPlannerRefresh(start, { ...start, dialogOpen: true }, options), false);
 });
+
+test('canonical preferences replace stale undo/backup preferences while manual requests and assignments stay local', () => {
+  const local = fixture();
+  const old = { id: 'portal-pref:r1:prefer:2026-11-12', personId: 'p1', kind: 'prefer', start: '2026-11-12', end: '2026-11-12', note: '', source: 'portal-duty-preference', sourceRequestId: 'r1', sourceVersion: 1 };
+  local.requests = [old, { id: 'manual', personId: 'p1', kind: 'avoid', start: '2026-11-15', end: '2026-11-15', note: 'queued edit' }];
+  local.months = { '2026-11': { completedAt: 'done' }, '2026-12': { completedAt: 'done' } };
+  const server = structuredClone(local);
+  server.portalDutyPreferences = { version: 1 };
+  server.requests = [{ ...old, sourceVersion: 3, note: 'new approval' }];
+  const merged = mergePlannerSourceFields(local, server);
+  assert.deepEqual(merged.requests, [local.requests[1], server.requests[0]]);
+  assert.deepEqual(merged.assignments, local.assignments);
+  assert.equal(merged.months['2026-11'].completedAt, null);
+  assert.equal(merged.months['2026-12'].completedAt, 'done');
+  assert.deepEqual(mergePlannerSourceFields(merged, server), merged);
+  assert.equal(local.requests[0].sourceVersion, 1);
+});
+
+test('canonical empty preferences remove source tags, reserved IDs and stripped metadata from undo snapshots', () => {
+  const local = fixture();
+  local.requests = [
+    { id: 'portal-pref:r1:prefer:2026-11-12', start: '2026-11-12' },
+    { id: 'stripped-id', source: 'portal-duty-preference', start: '2026-11-12' },
+    { id: 'changed-id', sourceRequestId: 'r1', start: '2026-11-12' },
+    { id: 'manual', note: 'keep me' },
+  ];
+  const server = { ...structuredClone(local), requests: [], portalDutyPreferences: { version: 1 } };
+  assert.deepEqual(mergePlannerSourceFields(local, server).requests, [local.requests[3]]);
+  delete server.portalDutyPreferences;
+  assert.deepEqual(mergePlannerSourceFields(local, server).requests, local.requests, 'legacy server does not delete requests');
+});
+
+test('canonical preference month recreated by server is adopted without replacing other local months', () => {
+  const local = fixture();
+  const server = { ...structuredClone(local), portalDutyPreferences: {version:1}, requests:[{id:'portal-pref:x',start:'2027-01-05'}], months:{'2027-01':{completedAt:null}} };
+  const merged = mergePlannerSourceFields(local,server);
+  assert.deepEqual(merged.months, {'2026-11':{completedAt:null},'2027-01':{completedAt:null}});
+});
+
+
+test('note-only canonical transfer restores its month and invalidates changed note completion', () => {
+  const local = fixture();
+  local.months['2026-11'].completedAt = 'done';
+  local.portalDutyPreferences = {version:1, notes:[{requestId:'note-1',month:'2026-11',note:'old'}]};
+  const server = {...structuredClone(local), portalDutyPreferences:{version:1,notes:[{requestId:'note-1',month:'2026-11',note:'new'},{requestId:'note-2',month:'2027-01',note:'only note'}]}, months:{...local.months,'2027-01':{completedAt:null}}};
+  const merged = mergePlannerSourceFields(local,server);
+  assert.deepEqual(merged.portalDutyPreferences,server.portalDutyPreferences);
+  assert.equal(merged.months['2026-11'].completedAt,null);
+  assert.deepEqual(merged.months['2027-01'],{completedAt:null});
+  assert.deepEqual(merged.requests,local.requests);
+});

@@ -71,6 +71,7 @@ import AssistantMonthlyTableView, {
 
 const LibraryPanel = lazy(() => import('./library/LibraryPanel'))
 const McqPanel = lazy(() => import('./mcq/McqPanel'))
+const DutyPreferencesPanel = lazy(() => import('./access/DutyPreferencesPanel'))
 
 type PanelMode = 'admin' | 'observer'
 type AdminSection =
@@ -87,7 +88,8 @@ type AdminSection =
   | 'permissions'
   | 'swaps'
   | 'sendNotification'
-type ObserverSection = 'myPanel' | 'personWeek' | 'dailyMap' | 'library' | 'mcq' | 'swaps'
+  | 'dutyPreferences'
+type ObserverSection = 'myPanel' | 'personWeek' | 'dailyMap' | 'library' | 'mcq' | 'swaps' | 'dutyPreferences'
 type LoginView = 'choose' | 'admin' | 'assistant-password' | 'assistant'
 type AssistantAccessTarget = 'assistant' | 'specialist'
 type ObserverWeekDetailView = 'specialist' | 'assistant' | 'room' | 'duty'
@@ -2369,6 +2371,7 @@ function App() {
   const [newCredentials, setNewCredentials] = useState<TemporaryCredential[]>([])
   const [openedRevisionId, setOpenedRevisionId] = useState<string | undefined>()
   const [openedSwapId, setOpenedSwapId] = useState<string | null>(null)
+  const [openedDutyPreferenceId, setOpenedDutyPreferenceId] = useState<string | null>(null)
   const [notificationPageOpen, setNotificationPageOpen] = useState(false)
   const personalReady = Boolean(personalActor && !personalActor.must_change_password)
   const canManageAll = session?.role === 'admin' || Boolean(personalReady && personalActor?.permissions.full)
@@ -2743,7 +2746,7 @@ function App() {
   }, [personalActor])
   useEffect(() => {
     if (!personalActor || mode !== 'admin') return
-    const permitted = canManageAll || adminSection === 'library' && canManageLibrary || adminSection === 'planner' && canManageDaily || adminSection === 'duty' && canManageDuty || adminSection === 'bulkImport' && canWritePlanning
+    const permitted = canManageAll || adminSection === 'library' && canManageLibrary || adminSection === 'planner' && canManageDaily || (adminSection === 'duty' || adminSection === 'dutyPreferences') && canManageDuty || adminSection === 'bulkImport' && canWritePlanning
     if (!permitted) setMode('observer')
   }, [personalActor, mode, adminSection, canManageAll, canManageLibrary, canManageDaily, canManageDuty, canWritePlanning])
   const assistantAccounts = useMemo(() => buildAssistantAccounts(!session && loginView === 'assistant' ? personalDirectory.map(account => account.name) : data.assistants), [data.assistants, personalDirectory, session, loginView])
@@ -4017,6 +4020,7 @@ function App() {
     setPersonalPin('')
     setNewCredentials([])
     setOpenedSwapId(null)
+    setOpenedDutyPreferenceId(null)
     setOpenedRevisionId(undefined)
     setNotificationPageOpen(false)
     setLibraryAdminOpened(false)
@@ -4056,7 +4060,7 @@ function App() {
       showWarning('Toplu kayıt devam ediyor; tamamlanmasını bekle.')
       return
     }
-    if (!canManageAll && !(section === 'library' && canManageLibrary) && !(section === 'planner' && canManageDaily) && !(section === 'duty' && canManageDuty) && !(section === 'bulkImport' && canWritePlanning)) { showWarning('Bu bölüm için yetkin yok.'); return }
+    if (!canManageAll && !(section === 'library' && canManageLibrary) && !(section === 'planner' && canManageDaily) && !((section === 'duty' || section === 'dutyPreferences') && canManageDuty) && !(section === 'bulkImport' && canWritePlanning)) { showWarning('Bu bölüm için yetkin yok.'); return }
     if (section === 'library') setLibraryAdminOpened(true)
     if (section === 'mcq') setMcqOpened(true)
     setNotificationPageOpen(false)
@@ -8019,6 +8023,7 @@ function App() {
       {notificationSessionKey ? <NotificationStartupDialog controller={notifications} onOpenInbox={() => { setNotificationPageOpen(true); window.scrollTo({ top: 0 }) }} /> : null}
       {notificationPageOpen && notificationSessionKey ? <NotificationPage controller={notifications} onBack={() => setNotificationPageOpen(false)} onOpenRequest={(kind, id) => {
         if (kind === 'guide') { setOpenedRevisionId(id); selectAdminSection('library') }
+        else if (kind === 'duty_preference') { setOpenedDutyPreferenceId(id); if (canManageDuty) selectAdminSection('dutyPreferences'); else selectObserverSection('dutyPreferences') }
         else { setOpenedSwapId(id); if (canManageAll) selectAdminSection('swaps'); else selectObserverSection('swaps') }
       }} /> : null}
       <div className="portal-module-surface" hidden={notificationPageOpen && Boolean(notificationSessionKey)}>
@@ -8036,6 +8041,7 @@ function App() {
                 ['library', 'Rehberler', canManageLibrary],
                 ['mcq', 'MCQ', canManageAll],
                 ['swaps', 'Nöbet Değişikliği', canManageAll],
+                ['dutyPreferences', 'Nöbet İstekleri', canManageDuty],
                 ['permissions', 'Yetkilendirme', canManageAll],
                 ['sendNotification', 'Bildirim Gönder', canManageAll],
                 ['backups', 'Yedekler', canManageAll],
@@ -9041,6 +9047,7 @@ function App() {
           {adminSection === 'permissions' && canManageAll ? <AccountManagement /> : null}
           {adminSection === 'sendNotification' && canManageAll ? <NotificationComposer /> : null}
           {adminSection === 'swaps' && canManageAll ? <DutySwapPanel actorId={personalActor?.id} canApprove selectedRequestId={openedSwapId} onChanged={() => { setPortalRefreshNonce(value => value + 1); window.dispatchEvent(new Event('portal-requests-changed')) }} /> : null}
+          {adminSection === 'dutyPreferences' && canManageDuty ? <Suspense fallback={<section className="card" role="status">Nöbet istekleri yükleniyor…</section>}><DutyPreferencesPanel key={`manage-${notificationSessionKey}`} actorId={personalActor?.id} canManage mode="manage" selectedRequestId={openedDutyPreferenceId} onChanged={() => setPortalRefreshNonce(value => value + 1)} /></Suspense> : null}
           {adminSection === 'password' && canManageAll ? (
             <>
             <section className="card fade-up delay-5 assistant-password-admin-card">
@@ -9161,15 +9168,18 @@ function App() {
               </button>
               <button type="button" className={observerSection === 'mcq' ? 'active' : ''} onClick={() => selectObserverSection('mcq')}>MCQ</button>
               {personalActor ? <button type="button" className={observerSection === 'swaps' ? 'active' : ''} onClick={() => selectObserverSection('swaps')}>Nöbet Değişikliği</button> : null}
+              {personalActor ? <button type="button" className={observerSection === 'dutyPreferences' ? 'active' : ''} onClick={() => { setOpenedDutyPreferenceId(null); selectObserverSection('dutyPreferences') }}>Nöbet İstekleri</button> : null}
             </div>
             {canManageAny ? <div className="access-scope-tabs" aria-label="Yönetim yetkilerin">
               {canManageLibrary ? <button type="button" className="secondary" onClick={() => selectAdminSection('library')}>Rehber Yönetimi</button> : null}
               {canManageDaily ? <button type="button" className="secondary" onClick={() => selectAdminSection('planner')}>Günlük Liste Yönetimi</button> : null}
               {canManageDuty ? <button type="button" className="secondary" onClick={() => selectAdminSection('duty')}>Nöbet Listesi Yönetimi</button> : null}
+              {canManageDuty ? <button type="button" className="secondary" onClick={() => { setOpenedDutyPreferenceId(null); selectAdminSection('dutyPreferences') }}>Nöbet İstekleri Yönetimi</button> : null}
               {canManageAll ? <button type="button" className="secondary" onClick={() => selectAdminSection('permissions')}>Admin Paneli</button> : null}
             </div> : null}
           </section>
           {observerSection === 'swaps' && personalActor ? <DutySwapPanel actorId={personalActor.id} canApprove={canManageAll} selectedRequestId={openedSwapId} onChanged={() => { setPortalRefreshNonce(value => value + 1); window.dispatchEvent(new Event('portal-requests-changed')) }} /> : null}
+          {observerSection === 'dutyPreferences' && personalActor ? <Suspense fallback={<section className="card" role="status">Nöbet istekleri yükleniyor…</section>}><DutyPreferencesPanel key={`self-${notificationSessionKey}`} actorId={personalActor.id} canManage={canManageDuty} mode="self" selectedRequestId={openedDutyPreferenceId} onChanged={() => setPortalRefreshNonce(value => value + 1)} /></Suspense> : null}
 
 
           {observerSection === 'library' ? <Suspense fallback={<section className="card" role="status">Rehberler yükleniyor…</section>}>

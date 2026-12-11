@@ -6,6 +6,29 @@ export const sourceValueSignature = value => JSON.stringify(value, (_key, item) 
 
 const validMonth = value => typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/u.test(value);
 const copy = value => structuredClone(value);
+export const isPortalDutyPreference = row => row?.source === 'portal-duty-preference'
+  || String(row?.id ?? '').startsWith('portal-pref:') || Object.hasOwn(row ?? {}, 'sourceRequestId');
+
+function mergeDutyPreferences(local, server, result) {
+  if (server?.portalDutyPreferences?.version !== 1) return;
+  const managed = (server.requests ?? []).filter(isPortalDutyPreference);
+  result.requests = [...(result.requests ?? []).filter(row => !isPortalDutyPreference(row)), ...copy(managed)];
+  result.portalDutyPreferences = copy(server.portalDutyPreferences);
+  // Undo and queued saves must use the latest approved preferences without losing manual edits.
+  const monthEntries = (state, month) => ({
+    entries: (state.requests ?? []).filter(row => isPortalDutyPreference(row) && row.start?.slice(0, 7) === month)
+      .sort((a, b) => String(a.id).localeCompare(String(b.id))),
+    notes: (state.portalDutyPreferences?.notes ?? []).filter(row => row.month === month)
+      .sort((a, b) => String(a.requestId).localeCompare(String(b.requestId))),
+  });
+  for (const [month, info] of Object.entries(result.months ?? {})) {
+    if (info.completedAt && sourceValueSignature(monthEntries(local, month)) !== sourceValueSignature(monthEntries(result, month))) info.completedAt = null;
+  }
+  for (const month of new Set([...managed.map(row => row.start?.slice(0, 7)), ...(server.portalDutyPreferences.notes ?? []).map(row => row.month)])) {
+    if (validMonth(month) && !result.months[month] && server.months?.[month]) result.months[month] = copy(server.months[month]);
+  }
+}
+
 
 export function istanbulMonth(now = new Date()) {
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -26,6 +49,7 @@ export function plannerSourceCutoff(server) {
  */
 export function mergePlannerSourceFields(local, server) {
   const result = copy(local);
+  mergeDutyPreferences(local, server, result);
   if (server?.portalSource?.version !== 1) return result;
   const people = new Map((server.people ?? []).map(person => [person.id, person]));
   result.people = result.people.map(person => {
